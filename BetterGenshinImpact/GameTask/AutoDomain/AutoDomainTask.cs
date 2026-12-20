@@ -815,6 +815,9 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
                                 abnormalRa.Height));
                         var done = ocrList.LastOrDefault(t =>
                             Regex.IsMatch(t.Text, this.leyLineDisorderLocalizedString));
+#if MACOS
+                        if (done == null) throw new InvalidOperationException("未识别全开秘境奖励入口，停止挑战");
+#endif
                         if (done != null)
                         {
                             await _runtime.Delay(300, _ct);

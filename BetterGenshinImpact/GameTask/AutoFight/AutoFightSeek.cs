@@ -358,7 +358,7 @@ namespace BetterGenshinImpact.GameTask.AutoFight
                     InputHub.Foreground.SimulateAction(GIActions.Drop);
                 
                     if (IsWhite(whiteTile3.Item2, whiteTile3.Item1, whiteTile3.Item0) &&
-                        IsYellow(b33.Item2, b33.Item1, b33.Item0))
+                        AutoFightTask.IsYellow(b33.Item2, b33.Item1, b33.Item0))
                     {
                         logger.LogInformation("识别到战斗结束-s");
                         InputHub.Foreground.SimulateAction(GIActions.OpenPartySetupScreen);
@@ -446,15 +446,6 @@ namespace BetterGenshinImpact.GameTask.AutoFight
             return null;
         }
         
-        private static bool IsYellow(int r, int g, int b)
-        {
-            //Logger.LogInformation($"IsYellow({r},{g},{b})");
-            // 黄色范围：R高，G高，B低
-            return (r >= 200 && r <= 255) &&
-                   (g >= 200 && g <= 255) &&
-                   (b >= 0 && b <= 100);
-        }
-
         private static bool IsWhite(int r, int g, int b)
         {
             //Logger.LogInformation($"IsWhite({r},{g},{b})");

@@ -43,6 +43,16 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
     /// 寻找阿圆是否失败
     /// </summary>
     private bool fail = false;
+#if MACOS
+    private string? _walletResult;
+
+    /// <summary>只从信任等阶页面的余额位置读取数字，不用待领量推断是否到账。</summary>
+    private static int? ReadWallet(ImageRegion area)
+    {
+        var value = BetterGenshinImpact.Mac.Services.MacSoloScene.Read(area.SrcMat, new Rect(1580, 14, 158, 62));
+        return int.TryParse(value, out var coins) && coins is >= 0 and <= 99999999 ? coins : null;
+    }
+#endif
 
     /// <summary>
     /// 本次运行的参数，在 RunAsync 开头赋值
@@ -106,7 +116,19 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
 
         // 进入 壶
         var tpTask = Pluggable.Get<ITpTaskFactory>().Create(_runtime, _config, ct);
+#if MACOS
+        // 上次在壶内中断时，地图已是当前洞天，不再尝试打开大世界地区选择器。
+        bool inside;
+        using (var map = _runtime.CaptureToRectArea())
+        {
+            inside = BetterGenshinImpact.Mac.Services.MacSoloScene
+                .Read(map.SrcMat, new Rect(1490, 948, 421, 108)).Contains("洞天仙力");
+        }
+        if (inside) Logger.LogInformation("当前已在尘歌壶，直接定位宅邸");
+        else await tpTask.SwitchArea("尘歌壶");
+#else
         await tpTask.SwitchArea("尘歌壶");
+#endif
         
         // 若未找到 ElementAssets.Instance.SereniteaPotRo 就是已经在尘歌壶了
         for (int i = 0; i < 5; i++){
@@ -277,9 +299,31 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
             {
                 case "妙香林":
                     Logger.LogInformation("领取尘歌壶奖励:{text}", "在妙香林，调整位置");
+#if MACOS
+                    if (_param.TeleportType == "地图传送")
+                    {
+                        // 宅邸传送点的固定朝向。PlayCover 中键不会和 Windows 一样回正视角。
+                        await _runtime.Delay(550, ct);
+                        using (var ready = _runtime.CaptureToRectArea())
+                        {
+                            if (!Bv.IsInMainUi(ready)) { fail = true; return; }
+                        }
+                        InputHub.Foreground.SimulateAction(GIActions.MoveRight, KeyType.KeyDown);
+                        try { await _runtime.Delay(1450, ct); }
+                        finally { InputHub.Foreground.SimulateAction(GIActions.MoveRight, KeyType.KeyUp); }
+                        await _runtime.Delay(650, ct);
+                        using var reached = _runtime.CaptureToRectArea();
+                        if (Bv.FindF(reached, text: ayuanHeyString))
+                        {
+                            Logger.LogInformation("已在宅邸旁确认阿圆的交互提示");
+                            return;
+                        }
+                    }
+#else
                     InputHub.Background.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
                     await _runtime.Delay(200, ct);
                     InputHub.Background.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
+#endif
                     break;
                 case "清琼岛":
                     Logger.LogInformation("领取尘歌壶奖励:{text}", "在清琼岛，调整位置");
@@ -497,12 +541,29 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
             }
 
             using var ra2 = _runtime.CaptureToRectArea();
+#if MACOS
+            var before = ReadWallet(ra2);
+#endif
             ra2.Find(ElementRecognition.Get("SereniteaPotMoney", ra2), a => a.Click());
             await _runtime.Delay(500, ct);
             using var ra3 = _runtime.CaptureToRectArea();
             ra3.Find(ElementRecognition.Get("SereniteapotPageClose", ra3), a => a.Click());
             await _runtime.Delay(500, ct);
+#if MACOS
+            // 等待钱币入账动画结束。余额不变时，不把点击当成收取成功。
+            await _runtime.Delay(1250, ct);
+#endif
             using var ra4 = _runtime.CaptureToRectArea();
+#if MACOS
+            var after = ReadWallet(ra4);
+            if (before.HasValue && after.HasValue && after >= before && after - before <= 2400)
+            {
+                _walletResult = after > before
+                    ? $"洞天宝钱 +{after - before}，余额 {after}。"
+                    : $"洞天宝钱余额 {after}，本次未增加。";
+                Logger.LogInformation("{WalletResult}", _walletResult);
+            }
+#endif
             ra4.Find(ElementRecognition.Get("PageCloseWhite", ra4)).Click();
         }
         
@@ -656,6 +717,9 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
     {
         _param = param;
         fail = false;
+#if MACOS
+        _walletResult = null;
+#endif
         try
         {
             // /**
@@ -695,7 +759,11 @@ public class GoToSereniteaPotTask : ISoloTask<SereniteaPotParam, NoData>
 
             // 收尾操作 - 退出到主页面 - 传送到提瓦特大陆
             await Finished(ct);
+#if MACOS
+            return SoloTaskResult.Unverified((_walletResult ?? "未核对洞天宝钱余额。") + "好感增量未核实。");
+#else
             return SoloTaskResult.Unverified("尘歌壶奖励领取流程已结束。");
+#endif
         }
         finally
         {

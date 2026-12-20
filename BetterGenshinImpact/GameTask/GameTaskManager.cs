@@ -63,7 +63,8 @@ internal class GameTaskManager
             throw new FileNotFoundException($"未找到{featName}的素材文件夹");
         }
 
-        var filePath = Path.Combine(assetsFolder, assertName);
+        // 素材清单使用 Windows 路径，子目录也要按宿主平台解析。
+        var filePath = Path.Combine(assetsFolder, assertName.Replace('\\', Path.DirectorySeparatorChar));
         if (!File.Exists(filePath))
         {
             throw new FileNotFoundException($"未找到{featName}中的{assertName}文件");
@@ -99,7 +100,8 @@ internal class GameTaskManager
             throw new FileNotFoundException($"未找到{featName}的素材文件夹");
         }
 
-        var filePath = Path.Combine(assetsFolder, assertName);
+        // 素材清单使用 Windows 路径，子目录也要按宿主平台解析。
+        var filePath = Path.Combine(assetsFolder, assertName.Replace('\\', Path.DirectorySeparatorChar));
         if (!File.Exists(filePath))
         {
             throw new FileNotFoundException($"未找到{featName}中的{assertName}文件");

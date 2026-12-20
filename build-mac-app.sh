@@ -2,13 +2,14 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-DOTNET_BIN="${DOTNET_BIN:-$HOME/.dotnet/dotnet}"
+DOTNET_BIN="${DOTNET_BIN:-$(command -v dotnet || printf '%s' "$HOME/.dotnet/dotnet")}"
+test -x "$DOTNET_BIN" || { echo '请先安装 .NET 10 SDK'; exit 1; }
 APP_DIR="$ROOT_DIR/dist/BetterGI.app"
 CONTENTS="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RES_DIR="$CONTENTS/Resources"
 
-echo "[1/3] Compiling libBgiMacNative.dylib (arm64)..."
+echo "[1/5] Compiling libBgiMacNative.dylib (arm64)..."
 clang -fobjc-arc -shared -fPIC -O2 -Wno-deprecated-declarations -Wno-unused-parameter \
   -framework Foundation \
   -framework AppKit \
@@ -20,13 +21,16 @@ clang -fobjc-arc -shared -fPIC -O2 -Wno-deprecated-declarations -Wno-unused-para
   -o "$ROOT_DIR/MacNative/libBgiMacNative.dylib" \
   "$ROOT_DIR/MacNative/BgiMacNative.m"
 
-echo "[2/3] Building BetterGenshinImpact.Mac (Release, osx-arm64)..."
+echo "[2/5] Building BetterGenshinImpact.Mac (Release, osx-arm64)..."
 "$DOTNET_BIN" build "$ROOT_DIR/BetterGenshinImpact.Mac/BetterGenshinImpact.Mac.csproj" \
-  -c Release --no-restore --nologo -clp:ErrorsOnly
+  -c Release --nologo -clp:ErrorsOnly "${@}"
 
 BUILD_OUT="$ROOT_DIR/BetterGenshinImpact.Mac/bin/Release/net10.0/osx-arm64"
 
-echo "[3/3] Packaging $APP_DIR ..."
+echo "[3/5] Building the one-dragon worker..."
+"$DOTNET_BIN" build "$ROOT_DIR/MacDaily/Daily.csproj" -c Release -p:BH="$BUILD_OUT" --nologo -clp:ErrorsOnly "${@}"
+WORKER="$ROOT_DIR/MacDaily/bin/Release/net10.0"
+echo "[4/5] Packaging $APP_DIR ..."
 SAVED_CFG=""
 if [ -f "$MACOS_DIR/User/config.json" ]; then
   SAVED_CFG="$(mktemp)"
@@ -36,15 +40,19 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RES_DIR"
 
 cp -R "$BUILD_OUT/"* "$MACOS_DIR/"
+cp "$WORKER"/Daily.{dll,deps.json,runtimeconfig.json} "$MACOS_DIR/"
 if [ -n "$SAVED_CFG" ] && [ -f "$SAVED_CFG" ]; then
   mkdir -p "$MACOS_DIR/User"
   cp "$SAVED_CFG" "$MACOS_DIR/User/config.json"
   rm -f "$SAVED_CFG"
 fi
 cp "$ROOT_DIR/BetterGenshinImpact/Resources/Images/logo.png" "$RES_DIR/logo.png" 2>/dev/null || true
+mkdir -p "$RES_DIR/Daily"
+cp "$ROOT_DIR"/BetterGenshinImpact.Mac/Daily/*.py "$ROOT_DIR"/BetterGenshinImpact.Mac/Daily/{exception.txt,run.sh,requirements.txt} "$RES_DIR/Daily/"
+chmod +x "$RES_DIR/Daily/run.sh"
 chmod +x "$MACOS_DIR/BetterGI.Mac"
 
-DOTNET_ROOT_PATH="${DOTNET_ROOT:-$HOME/.dotnet}"
+DOTNET_ROOT_PATH="${DOTNET_ROOT:-$(dirname "$(realpath "$DOTNET_BIN")")}"
 
 cat > "$CONTENTS/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -94,7 +102,7 @@ if [ -z "$SIGN_ID" ]; then
   fi
 fi
 
-echo "[4/4] Code-signing $APP_DIR (identity: $SIGN_ID)..."
+echo "[5/5] Code-signing $APP_DIR (identity: $SIGN_ID)..."
 codesign --force --deep --sign "$SIGN_ID" --identifier com.bettergi.macos.playcover "$APP_DIR"
 
 echo "Done! App bundle ready at: $APP_DIR"

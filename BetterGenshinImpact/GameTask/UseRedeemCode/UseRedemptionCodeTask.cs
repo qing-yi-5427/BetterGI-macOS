@@ -1,9 +1,13 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+#if MACOS
+using BetterGenshinImpact.Mac.Platform;
+#else
 using System.Windows;
+#endif
 using BetterGenshinImpact.Core.BgiVision;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
@@ -41,6 +45,10 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
     /// 本次运行使用的运行环境
     /// </summary>
     private readonly GameRuntime _runtime;
+#if MACOS
+    // 每个任务独立记录最后写入的内容，取消时也不会误清其他内容。
+    private readonly MacRedemptionClipboard _pasteboard = new();
+#endif
 
     /// <summary>
     /// 本次运行要使用的兑换码，在 RunAsync 开头由参数转换得到
@@ -74,38 +82,18 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
             return SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter, "没有可使用的兑换码");
         }
 
+#if MACOS
+        _logger.LogInformation("开始使用兑换码，共 {Count} 条", _list.Count);
+#else
         InitLog(_list);
+#endif
 
         // 记录每个兑换码的兑换结果，用于最终汇总
         int successCount = 0;
         List<string> rejectedCodes = [];
         try
         {
-            Rect captureRect = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
-
-            await new ReturnMainUiTask(_runtime).Start(ct);
-
-            var page = new BvPage(_runtime, ct);
-
-            _logger.LogInformation("使用兑换码: {Msg}", "打开设置");
-            // 按ESC键打开菜单
-            page.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
-            // 等待ESC后菜单出现
-            await page.Locator(new BvImage(_runtime, "UseRedeemCode:esc_return_button.png")).WaitFor();
-            // 点击设置按钮
-            page.Click(45, 825);
-            await page.Wait(1000);
-
-            // 点击账户
-            _logger.LogInformation("使用兑换码: {Msg}", "点击账户 —— 前往兑换");
-            await page.GetByText("账户").WithRoi(captureRect.CutLeft(0.2)).Click();
-            await page.Wait(300);
-
-            // 点击前往兑换
-            await page.GetByText("前往兑换").WithRoi(captureRect.CutRight(0.3)).Click();
-
-            // 等待兑换码输入框出现
-            await page.GetByText("兑换奖励").WaitFor();
+            var page = await OpenRedemptionPageAsync(ct);
 
             // 逐个使用兑换码
             foreach (var redeemCode in _list)
@@ -131,7 +119,11 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
         finally
         {
             // 清空剪贴板
+#if MACOS
+            await _pasteboard.ClearOwnAsync();
+#else
             UIDispatcherHelper.Invoke(Clipboard.Clear);
+#endif
             // 返回主界面
             await new ReturnMainUiTask(_runtime).Start(ct);
         }
@@ -142,7 +134,11 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
             return SoloTaskResult.Success($"{successCount} 个兑换码全部兑换成功");
         }
 
+#if MACOS
+        const string rejectedText = "已隐藏";
+#else
         string rejectedText = string.Join("、", rejectedCodes);
+#endif
         if (successCount == 0)
         {
             return SoloTaskResult.Failed(CodeRejectedReason,
@@ -151,6 +147,38 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
 
         return SoloTaskResult.Partial(CodeRejectedReason,
             $"兑换成功 {successCount} 个，失败 {rejectedCodes.Count} 个，失败的兑换码可能是过期、错误或已被使用：{rejectedText}");
+    }
+
+    /// <summary>仅定位兑换页，只有后续执行兑换时才允许写剪贴板和提交。</summary>
+    internal async Task<BvPage> OpenRedemptionPageAsync(CancellationToken ct)
+    {
+        Rect captureRect = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
+
+        await new ReturnMainUiTask(_runtime).Start(ct);
+
+        var page = new BvPage(_runtime, ct);
+
+        _logger.LogInformation("使用兑换码: {Msg}", "打开设置");
+        // 按ESC键打开菜单
+        page.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
+        // 等待ESC后菜单出现
+        await page.Locator(new BvImage(_runtime, "UseRedeemCode:esc_return_button.png")).WaitFor();
+        // 点击设置按钮
+        page.Click(45, 825);
+        await page.Wait(1000);
+
+        // 点击账户
+        _logger.LogInformation("使用兑换码: {Msg}", "点击账户 —— 前往兑换");
+        await page.GetByText("账户").WithRoi(captureRect.CutLeft(0.2)).Click();
+        await page.Wait(300);
+
+        // 点击前往兑换
+        await page.GetByText("前往兑换").WithRoi(captureRect.CutRight(0.3)).Click();
+
+        // 等待兑换码输入框出现
+        await page.GetByText("兑换奖励").WaitFor();
+
+        return page;
     }
 
     /// <summary>
@@ -163,9 +191,13 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
     {
         Rect captureRect = _runtime.SystemInfo.ScaleMax1080PCaptureRect;
         
+#if MACOS
+        await _pasteboard.WriteAsync(redeemCode.Code);
+#else
         _logger.LogInformation("输入兑换码: {Code}", redeemCode.Code);
         // 将要输入的文本复制到剪贴板
         UIDispatcherHelper.Invoke(() => Clipboard.SetDataObject(redeemCode.Code));
+#endif
         // 粘贴兑换码
         await page.GetByText("粘贴").WithRoi(captureRect.CutRight(0.5)).Click();
         // 点击兑换
@@ -175,19 +207,29 @@ public class UseRedemptionCodeTask : ISoloTask<UseRedemptionCodeParam, NoData>
         var list = await page.GetByText("兑换成功").TryWaitFor(1000);
         if (list.Count > 0)
         {
-            _logger.LogInformation("兑换码 {Code} 兑换成功", redeemCode.Code);
+            _logger.LogInformation("兑换码 {Code} 兑换成功", DisplayCode(redeemCode));
             // 点击确认
             await page.Locator(ElementRecognition.Get("BtnBlackConfirm", _runtime.SystemInfo)).Click();
             await page.Wait(5100);
             return true;
         }
 
-        _logger.LogWarning("兑换码 {Code} 兑换失败，可能是过期、错误或已被使用", redeemCode.Code);
+        _logger.LogWarning("兑换码 {Code} 兑换失败，可能是过期、错误或已被使用", DisplayCode(redeemCode));
         // 点击清除
         await page.GetByText("清除").WithRoi(captureRect.CutRight(0.5)).Click();
         return false;
     }
 
+
+    /// <summary>macOS 客户端的持久日志不保留兑换码。</summary>
+    private static string DisplayCode(RedeemCode code)
+    {
+#if MACOS
+        return "（已隐藏）";
+#else
+        return code.Code;
+#endif
+    }
 
     private static void InitLog(List<RedeemCode> list)
     {

@@ -74,6 +74,9 @@ public partial class AutoDomainTask
 
     private void ResetTrainingGuideState()
     {
+#if MACOS
+        _taskParam.GuideFinished = false;
+#endif
         _guideRounds = 0;
         _guideDifficultyCaps.Clear();
         _guideEntryLayout = null;
@@ -110,6 +113,9 @@ public partial class AutoDomainTask
                     }
                     // 培养计划已全部完成；配置了备选秘境时由备选秘境的领奖流程更新结束原因
                     _stopReason = ResinStopReason.TargetReached;
+#if MACOS
+                    _taskParam.GuideFinished = true;
+#endif
                     await RunGuideFallback();
                     return;
                 }
@@ -165,6 +171,10 @@ public partial class AutoDomainTask
             _guideDomainCandidates = _guideCustomTargets == null ? await ScanGuideDomains() :
                 _guideCustomTargets.Keys.Select(m => TrainingGuideEntryCatalog.Entries.Single(e =>
                     e.Family == m.Family && e.IsWeapon == m.IsWeapon).Domain).Distinct().ToList();
+#if MACOS
+            if (_taskParam.AllowedTalentDomain is { } allowed)
+                _guideDomainCandidates = _guideDomainCandidates.Where(n => n == allowed).ToList();
+#endif
             if (_guideCustomTargets != null)
                 Logger.LogInformation("自定义培养计划（目标库存）：{Targets}；跳过提升指南预读",
                     string.Join("、", _guideCustomTargets.Select(p => $"{p.Key.Name}={p.Value}")));
@@ -373,6 +383,15 @@ public partial class AutoDomainTask
         var candidates = _taskParam.TrainingGuideLowARAdaptationEnabled
             ? await PrepareGuideEntriesForLowAR(allOpen)
             : await PrepareGuideEntries(allOpen);
+#if MACOS
+        if (_taskParam.AllowedTalentDomain is { } allowed)
+        {
+            if (allowed != _guideDomainName || !_guidePlanning || _taskParam.AllowedTalentFamilies.Count == 0)
+                throw new InvalidOperationException("培养秘境不在允许范围内");
+            candidates = candidates.Where(e => !e.IsWeapon && e.Domain == allowed &&
+                _taskParam.AllowedTalentFamilies.Contains(e.Family)).ToArray();
+        }
+#endif
         if (!_guidePlanning)
         {
             foreach (var entry in candidates)
@@ -411,6 +430,10 @@ public partial class AutoDomainTask
             var remaining = RemainingGuideResin(plan);
             if (remaining == null) throw new InvalidOperationException($"{entry.Entry}：已识别材料之间存在库存缺失，不能开始刷取");
             ReportGuidePlan(entry.Entry, plan, remaining.Value, atEntry: true);
+#if MACOS
+            if (remaining == 0 && _taskParam.AllowedTalentDomain != null && materials.Count == 3)
+                _taskParam.VerifiedCompleteFamilies.Add(entry.Family);
+#endif
             if (remaining == 0) _guideProcessedLevels.Add(key);
             else planned.Add((entry, difficulty, key));
         }
@@ -453,12 +476,22 @@ public partial class AutoDomainTask
                 _runtime.GameRegion1080PPosMove(
                     (int)(screen.Width * .25), (int)(screen.Height * .5));
             await _runtime.Delay(100, _ct);
+#if MACOS
+            // PlayCover converts wheel events to short swipes. Allow the full list to settle.
+            for (var i = 0; i < 80; i++)
+            {
+                InputHub.Foreground.Mouse.VerticalScroll(-10);
+                await _runtime.Delay(65, _ct);
+            }
+            await _runtime.Delay(680, _ct);
+#else
             for (var i = 0; i < 37; i++)
             {
                 InputHub.Foreground.Mouse.VerticalScroll(-1);
                 await _runtime.Delay(60, _ct);
             }
             await _runtime.Delay(400, _ct);
+#endif
         }
         // 入口名称用于关联材料家族，点击位置由开放模式确定。
         TrainingGuideEntry[] candidates;

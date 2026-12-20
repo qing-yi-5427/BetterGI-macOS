@@ -1,6 +1,8 @@
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.GameTask;
+using BetterGenshinImpact.GameTask.AutoSkip;
+using BetterGenshinImpact.GameTask.SkillCd;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Helpers.Ui;
 using System.ComponentModel;
@@ -90,13 +92,53 @@ namespace BetterGenshinImpact.ViewModel
         /// </summary>
         public bool IsCrosshairVisible => Config.MaskWindowConfig.CrosshairEnabled && IsClickThrough;
 
+        /// <summary>
+        /// 剧情简介展示区域只在编辑模式下显示，供拖拽调整位置和大小；未开启剧情简介时不显示
+        /// </summary>
+        public bool IsSynopsisLayoutVisible => Config.MaskWindowConfig.OverlayLayoutEditEnabled && Config.AutoSkipConfig.SynopsisEnabled;
+
+        /// <summary>
+        /// 小地图点位遮罩：遮罩布局编辑模式下隐藏，避免干扰拖拽调整
+        /// </summary>
+        public bool IsMiniMapMaskVisible => Config.MapMaskConfig.MiniMapMaskEnabled && !Config.MaskWindowConfig.OverlayLayoutEditEnabled;
+
+        /// <summary>
+        /// 大地图点位遮罩（点位、点位选择器）：处于大地图界面且不在遮罩布局编辑模式时显示
+        /// </summary>
+        public bool IsBigMapMaskVisible => IsInBigMapUi && !Config.MaskWindowConfig.OverlayLayoutEditEnabled;
+
+        /// <summary>
+        /// 点位加载提示：遮罩布局编辑模式下隐藏
+        /// </summary>
+        public bool IsMapPointsLoadingVisible => IsMapPointsLoading && !Config.MaskWindowConfig.OverlayLayoutEditEnabled;
+
+        /// <summary>
+        /// 技能冷却计时器只在编辑模式下显示示例，供拖拽调整位置；未开启冷却提示时不显示
+        /// </summary>
+        public bool IsSkillCdLayoutVisible => Config.MaskWindowConfig.OverlayLayoutEditEnabled && Config.SkillCdConfig.Enabled;
+
+        /// <summary>
+        /// 编辑模式下 4 个技能冷却计时器的外接矩形（遮罩窗口单位），即拖拽区域
+        /// </summary>
+        public Rect SkillCdLayoutRect { get; private set; }
+
+        /// <summary>
+        /// 技能冷却计时器整体允许移动的范围（遮罩窗口单位），限制在角色头像附近
+        /// </summary>
+        public Rect SkillCdDragArea { get; private set; }
+
+        /// <summary>
+        /// 编辑模式下的示例计时器，坐标相对 <see cref="SkillCdLayoutRect"/> 左上角
+        /// </summary>
+        public IReadOnlyList<MaskWindowDrawingBadge> SkillCdPreviewBadges { get; private set; } = [];
+
         [ObservableProperty] private string _fps = "0";
 
         [ObservableProperty] private string _overlayMetricsText = string.Empty;
 
-        [ObservableProperty] private IReadOnlyList<OverlayMetricDisplayItem> _overlayMetricDisplayItems = [];
+        [ObservableProperty] private IReadOnlyList<OverlayMetricDisplayGroup> _overlayMetricDisplayGroups = [];
 
-        public bool HasOverlayMetricsText => OverlayMetricDisplayItems.Count > 0;
+        public bool HasOverlayMetricsText => OverlayMetricDisplayGroups.Count > 0;
 
         public bool IsOverlayMetricsVisible => Config?.MaskWindowConfig.ShowOverlayMetrics == true && HasOverlayMetricsText;
         
@@ -250,6 +292,9 @@ namespace BetterGenshinImpact.ViewModel
             _drawingSource.Changed += _drawingCoalescer.Request;
             _mapSource.Changed += _mapCoalescer.Request;
             Config.MaskWindowConfig.PropertyChanged += OnMaskWindowConfigPropertyChanged;
+            Config.AutoSkipConfig.PropertyChanged += OnAutoSkipConfigPropertyChanged;
+            Config.SkillCdConfig.PropertyChanged += OnSkillCdConfigPropertyChanged;
+            Config.MapMaskConfig.PropertyChanged += OnMapMaskConfigPropertyChanged;
             DrawingStyle = CreateDrawingStyle();
 
             PointInfoPopup.ToggleHiddenRequested += (_, point) => ToggleMapPointHidden(point);
@@ -285,6 +330,9 @@ namespace BetterGenshinImpact.ViewModel
                 case nameof(MaskWindowConfig.OverlayLayoutEditEnabled):
                     OnPropertyChanged(nameof(IsClickThrough));
                     OnPropertyChanged(nameof(IsCrosshairVisible));
+                    OnPropertyChanged(nameof(IsSynopsisLayoutVisible));
+                    OnPropertyChanged(nameof(IsSkillCdLayoutVisible));
+                    OnLayoutEditModeChangedForMap();
                     break;
                 case nameof(MaskWindowConfig.CrosshairEnabled):
                     OnPropertyChanged(nameof(IsCrosshairVisible));
@@ -299,6 +347,89 @@ namespace BetterGenshinImpact.ViewModel
                     DrawingStyle = CreateDrawingStyle();
                     break;
             }
+        }
+
+        /// <summary>
+        /// 剧情简介开关变化时刷新编辑模式下展示区域的可见性
+        /// </summary>
+        private void OnAutoSkipConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(AutoSkipConfig.SynopsisEnabled))
+            {
+                OnPropertyChanged(nameof(IsSynopsisLayoutVisible));
+            }
+        }
+
+        /// <summary>
+        /// 进入或退出遮罩布局编辑模式时刷新地图遮罩的可见性；进入时关闭点位选择器与点位详情弹窗
+        /// </summary>
+        private void OnLayoutEditModeChangedForMap()
+        {
+            OnPropertyChanged(nameof(IsMiniMapMaskVisible));
+            OnPropertyChanged(nameof(IsBigMapMaskVisible));
+            OnPropertyChanged(nameof(IsMapPointsLoadingVisible));
+
+            if (Config.MaskWindowConfig.OverlayLayoutEditEnabled)
+            {
+                IsMapPointPickerOpen = false;
+                PointInfoPopup.Close();
+            }
+        }
+
+        /// <summary>
+        /// 小地图点位遮罩开关变化时刷新可见性
+        /// </summary>
+        private void OnMapMaskConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(MapMaskConfig.MiniMapMaskEnabled))
+            {
+                OnPropertyChanged(nameof(IsMiniMapMaskVisible));
+            }
+        }
+
+        partial void OnIsMapPointsLoadingChanged(bool value)
+        {
+            OnPropertyChanged(nameof(IsMapPointsLoadingVisible));
+        }
+
+        /// <summary>
+        /// 技能冷却提示的开关、位置或大小变化时，刷新编辑模式下的计时器示例
+        /// </summary>
+        private void OnSkillCdConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            switch (e.PropertyName)
+            {
+                case nameof(SkillCdConfig.Enabled):
+                    OnPropertyChanged(nameof(IsSkillCdLayoutVisible));
+                    break;
+                case nameof(SkillCdConfig.OffsetX):
+                case nameof(SkillCdConfig.OffsetY):
+                case nameof(SkillCdConfig.Scale):
+                    UpdateSkillCdLayout();
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// 按当前遮罩尺寸与技能冷却配置重新计算编辑模式下的计时器位置、可移动范围与示例。
+        /// 每次都通知绑定刷新：拖拽提交后即使结果不变，也要把拖拽中临时设置的位置校正回配置对应的位置
+        /// </summary>
+        private void UpdateSkillCdLayout()
+        {
+            var area = new Size(Math.Max(0, MaskWindowWidth), Math.Max(0, MaskWindowHeight));
+            var config = Config.SkillCdConfig;
+            var group = SkillCdOverlayLayout.GetGroupBounds(area, config.OffsetX, config.OffsetY, config.Scale);
+
+            SkillCdLayoutRect = group;
+            SkillCdDragArea = SkillCdOverlayLayout.GetDragArea(area, config.Scale);
+            // 示例徽标换算为相对外接矩形左上角的坐标，随拖拽区域一起移动
+            SkillCdPreviewBadges = SkillCdOverlayRenderer.CreatePreviewBadges(area, config)
+                .Select(b => b with { Bounds = new Rect(b.Bounds.X - group.X, b.Bounds.Y - group.Y, b.Bounds.Width, b.Bounds.Height) })
+                .ToArray();
+
+            OnPropertyChanged(nameof(SkillCdLayoutRect));
+            OnPropertyChanged(nameof(SkillCdDragArea));
+            OnPropertyChanged(nameof(SkillCdPreviewBadges));
         }
 
         private MaskWindowDrawingStyle CreateDrawingStyle()
@@ -414,7 +545,6 @@ namespace BetterGenshinImpact.ViewModel
         private void RefreshSettings()
         {
             Config.MaskWindowConfig.EnsureOverlayMetricItems();
-            Config.MaskWindowConfig.MigrateLegacyOverlayMetricsLayout();
             RecalculateScaleTo1080PRatio();
             RefreshDisplayDpiScale();
             OnPropertyChanged(nameof(Config));
@@ -582,7 +712,7 @@ namespace BetterGenshinImpact.ViewModel
             {
                 _overlayMetricsService.MetricsUpdated += OverlayMetricsServiceOnMetricsUpdated;
                 _metricsSubscribed = true;
-                OverlayMetricDisplayItems = _overlayMetricsService.CurrentSnapshot.Items;
+                OverlayMetricDisplayGroups = _overlayMetricsService.CurrentSnapshot.Groups;
                 OverlayMetricsText = _overlayMetricsService.CurrentSnapshot.CombinedText;
             }
 
@@ -689,7 +819,7 @@ namespace BetterGenshinImpact.ViewModel
             var snapshot = Interlocked.Exchange(ref _pendingMetricsSnapshot, null);
             if (snapshot != null)
             {
-                OverlayMetricDisplayItems = snapshot.Items;
+                OverlayMetricDisplayGroups = snapshot.Groups;
                 OverlayMetricsText = snapshot.CombinedText;
             }
 
@@ -737,11 +867,20 @@ namespace BetterGenshinImpact.ViewModel
                     Config.MaskWindowConfig.StatusListWidthRatio = widthRatio;
                     Config.MaskWindowConfig.StatusListHeightRatio = heightRatio;
                     break;
-                case "Metrics":
-                    Config.MaskWindowConfig.MetricsLeftRatio = leftRatio;
-                    Config.MaskWindowConfig.MetricsTopRatio = topRatio;
-                    Config.MaskWindowConfig.MetricsWidthRatio = widthRatio;
-                    Config.MaskWindowConfig.MetricsHeightRatio = heightRatio;
+                case "Synopsis":
+                    Config.MaskWindowConfig.SynopsisLeftRatio = leftRatio;
+                    Config.MaskWindowConfig.SynopsisTopRatio = topRatio;
+                    Config.MaskWindowConfig.SynopsisWidthRatio = widthRatio;
+                    Config.MaskWindowConfig.SynopsisHeightRatio = heightRatio;
+                    break;
+                case "SkillCd":
+                    // 技能冷却计时器只保存相对头像的偏移，大小由缩放配置决定
+                    var skillCdConfig = Config.SkillCdConfig;
+                    var (offsetX, offsetY) = SkillCdOverlayLayout.ToOffset(
+                        new Size(MaskWindowWidth, MaskWindowHeight), new Point(args.Left, args.Top), skillCdConfig.Scale);
+                    skillCdConfig.OffsetX = offsetX;
+                    skillCdConfig.OffsetY = offsetY;
+                    UpdateSkillCdLayout();
                     break;
             }
         }
@@ -751,6 +890,7 @@ namespace BetterGenshinImpact.ViewModel
         {
             MaskWindowWidth = size.Width;
             MaskWindowHeight = size.Height;
+            UpdateSkillCdLayout();
 
             // 游戏分辨率变化时，重新计算 ScaleTo1080PRatio
             // 使日志字号实时适配新的游戏分辨率
@@ -790,7 +930,7 @@ namespace BetterGenshinImpact.ViewModel
             OnPropertyChanged(nameof(IsOverlayMetricsVisible));
         }
 
-        partial void OnOverlayMetricDisplayItemsChanged(IReadOnlyList<OverlayMetricDisplayItem> value)
+        partial void OnOverlayMetricDisplayGroupsChanged(IReadOnlyList<OverlayMetricDisplayGroup> value)
         {
             OnPropertyChanged(nameof(HasOverlayMetricsText));
             OnPropertyChanged(nameof(IsOverlayMetricsVisible));
@@ -800,6 +940,7 @@ namespace BetterGenshinImpact.ViewModel
         {
             OnPropertyChanged(nameof(IsClickThrough));
             OnPropertyChanged(nameof(IsCrosshairVisible));
+            OnPropertyChanged(nameof(IsBigMapMaskVisible));
 
             if (!value)
             {

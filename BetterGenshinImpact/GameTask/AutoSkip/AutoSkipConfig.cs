@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using BetterGenshinImpact.GameTask.AutoSkip.Model;
 
@@ -30,7 +30,7 @@ public partial class AutoSkipConfig : ObservableObject
     /// 剧情简介，由大语言模型对当前章节对话内容总结而来
     /// </summary>
     [ObservableProperty]
-    private bool _synopsisEnabled = true;
+    private bool _synopsisEnabled = false;
 
     /// <summary>
     /// 剧情简介风格，根据不同的提示词由大语言模型产生
@@ -40,82 +40,6 @@ public partial class AutoSkipConfig : ObservableObject
     [ObservableProperty]
     private string _synopsisStyle = nameof(SynopsisStyleType.Serious);
     
-    /// <summary>
-    /// 剧情简介字体大小
-    /// </summary>
-    [ObservableProperty]
-    private int _synopsisFontSize = 26;
-    
-    partial void OnSynopsisFontSizeChanged(int value)
-    {
-        if (value < 18) SynopsisFontSize = 18;
-        else if (value > 42) SynopsisFontSize = 42;
-    }
-    
-    /// <summary>
-    /// 剧情简介每行最大字符数量
-    /// </summary>
-    [ObservableProperty]
-    private int _synopsisMaxCharsPerLine = 40;
-    
-    partial void OnSynopsisMaxCharsPerLineChanged(int value)
-    {
-        if (value < 10) SynopsisMaxCharsPerLine = 10;
-        else if (value > 200) SynopsisMaxCharsPerLine = 200;
-    }
-    
-    /// <summary>
-    /// 剧情简介文本框左上角X坐标位置
-    /// </summary>
-    [ObservableProperty]
-    private int _synopsisLeftTopX = 420;
-    
-    partial void OnSynopsisLeftTopXChanged(int value)
-    {
-        if (value < 0) SynopsisLeftTopX = 0;
-        else if (value > 1920) SynopsisLeftTopX = 1920;
-    }
-    
-    /// <summary>
-    /// 剧情简介文本框左上角Y坐标位置
-    /// </summary>
-    [ObservableProperty]
-    private int _synopsisLeftTopY = 40;
-    
-    partial void OnSynopsisLeftTopYChanged(int value)
-    {
-        if (value < 0) SynopsisLeftTopY = 0;
-        else if (value > 1080) SynopsisLeftTopY = 1080;
-    }
-    
-    /// <summary>
-    /// 剧情简介文本颜色
-    /// </summary>
-    [ObservableProperty]
-    private string _synopsisTextColor = "#33E8D6";
-    
-    partial void OnSynopsisTextColorChanged(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            SynopsisTextColor = "#33E8D6";
-        }
-    }
-    
-    /// <summary>
-    /// 剧情简介背景颜色
-    /// </summary>
-    [ObservableProperty]
-    private string _synopsisBackgroundColor = "#00000055";
-    
-    partial void OnSynopsisBackgroundColorChanged(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            SynopsisBackgroundColor = "#00000055";
-        }
-    }
-
     /// <summary>
     /// 剧情简介持续展示时间
     /// </summary>

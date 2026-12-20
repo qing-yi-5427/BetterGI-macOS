@@ -9,13 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using BetterGenshinImpact.GameTask.AutoBoss;
-using BetterGenshinImpact.GameTask.AutoDomain;
-using BetterGenshinImpact.GameTask.AutoFight;
-using BetterGenshinImpact.GameTask.AutoLeyLineOutcrop;
 using BetterGenshinImpact.GameTask.AutoPathing;
-using BetterGenshinImpact.GameTask.AutoWood;
-using BetterGenshinImpact.GameTask.QuickSereniteaPot;
 using BetterGenshinImpact.Mac.Platform;
 using BetterGenshinImpact.Mac.Services;
 using FluentAvalonia.UI.Controls;
@@ -37,6 +31,16 @@ public partial class MainWindow : Window
         _engine = App.GetService<MacEngineService>()!;
         _logger = App.GetLogger<MainWindow>();
 
+        Daily = new DailyClient(_engine);
+        MacRedemptionClipboard.Resolve = () => TopLevel.GetTopLevel(this)?.Clipboard;
+        var editor = new FlowEditor(Daily, SlotBindings);
+        FlowHost.Children.Add(editor);
+        Daily.Changed += RefreshDaily;
+        Daily.Changed += () => { if (Daily.Running) editor.Refresh(); };
+        OdEnabled.IsChecked = Daily.Plan.Enabled;
+        OdFirst.Text = Daily.Plan.Morning;
+        OdSecond.Text = Daily.Plan.Evening;
+        RefreshDaily();
         LogItemsControl.ItemsSource = UiLogSink.Instance.Entries;
         UiLogSink.Instance.LogAppended += () =>
         {
@@ -106,7 +110,10 @@ public partial class MainWindow : Window
 
     private void RefreshUiState()
     {
+        SoloStop.IsEnabled = _engine.IsBusy && !Daily.Running;
+        OdRun.IsEnabled = OdCheck.IsEnabled = !Daily.Running && !_engine.IsBusy;
         bool attached = _engine.IsAttached;
+        StartStopButton.IsEnabled = !Daily.Running && !_engine.IsBusy;
         StartStopButton.Content = attached ? "停止截屏" : "启动截屏";
 
         if (attached && _engine.CurrentRuntime is { } rt)
@@ -174,11 +181,15 @@ public partial class MainWindow : Window
     private void OnNavSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e)
     {
         if (PageHome is null || e.SelectedItem is not FANavigationViewItem item) return;
+        PageScroll?.ScrollToHome();
         var tag = item.Tag?.ToString();
 
         PageHome.IsVisible = tag == "home";
         PageTriggers.IsVisible = tag == "triggers";
         PageSoloTasks.IsVisible = tag == "solotasks";
+        // 后台启动不扫描脚本和秘境资源，首次打开独立任务时再装载。
+        if (PageSoloTasks.IsVisible && SoloHost.Children.Count == 0)
+            SoloHost.Children.Add(new SoloPanel(_engine, Daily));
         PageOneDragon.IsVisible = tag == "onedragon";
         PageAutomation.IsVisible = tag == "automation";
         PageHotkeys.IsVisible = tag == "hotkeys";
@@ -317,47 +328,75 @@ public partial class MainWindow : Window
         _logger.LogInformation("游戏语言已切换为：{Lang}", lang);
     }
 
-    private void OnRunSoloTaskClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button btn) return;
-        var tag = btn.Tag?.ToString();
+    /// <summary>应用生命周期和一条龙页面共用的任务服务。</summary>
+    public DailyClient Daily { get; }
 
-        switch (tag)
-        {
-            case "AutoDomain":
-                _engine.RunSoloTaskAsync("自动秘境", (rt, ct) => new AutoDomainTask(rt, _engine.Config).RunAsync(new AutoDomainParam(0), ct));
-                break;
-            case "AutoFight":
-                _engine.RunSoloTaskAsync("自动战斗", (rt, ct) => new AutoFightTask(rt, _engine.Config).RunAsync(new AutoFightParam(_engine.Config.AutoFightConfig.StrategyName, _engine.Config.AutoFightConfig), ct));
-                break;
-            case "AutoWood":
-                _engine.RunSoloTaskAsync("自动伐木", (rt, ct) => new AutoWoodTask(rt, _engine.Config).RunAsync(new WoodTaskParam(), ct));
-                break;
-            case "AutoLeyLine":
-                _engine.RunSoloTaskAsync("自动地脉花", (rt, ct) => new AutoLeyLineOutcropTask(rt, _engine.Config).RunAsync(new AutoLeyLineOutcropParam(), ct));
-                break;
-            case "AutoBoss":
-                _engine.RunSoloTaskAsync("自动讨伐首领", (rt, ct) => new AutoBossTask(rt, _engine.Config).RunAsync(new AutoBossParam(), ct));
-                break;
-            case "SereniteaPot":
-                _engine.RunSoloTaskAsync("尘歌壶一键收取", (rt, ct) => new BetterGenshinImpact.GameTask.Common.Job.GoToSereniteaPotTask(rt, _engine.Config).RunAsync(new BetterGenshinImpact.GameTask.Common.Job.SereniteaPotParam(), ct));
-                break;
-        }
+    /// <summary>刷新状态，不覆盖尚未保存的输入。</summary>
+    private void RefreshDaily()
+    {
+        OdRun.IsEnabled = OdCheck.IsEnabled = StartStopButton.IsEnabled = !Daily.Running && !_engine.IsBusy;
+        OdStop.IsVisible = Daily.Running;
+        OdNext.Text = Daily.Next;
+        OdResult.Text = Daily.Result;
+        OdHealth.Text = Daily.Health;
     }
 
-    private void OnRunOneDragonClick(object? sender, RoutedEventArgs e)
+    /// <summary>在一条龙面板显示保存结果或异常。</summary>
+    private void DailyMessage(string message)
     {
-        _engine.RunSoloTaskAsync("一条龙", async (rt, ct) =>
+        OdMessage.Text = message;
+        OdMessage.IsVisible = !string.IsNullOrEmpty(message);
+    }
+
+    /// <summary>写入时刻表并立即生效。</summary>
+    private void OnSaveDaily(object? sender, RoutedEventArgs e)
+    {
+        try
         {
-            if (OdAutoDomain.IsChecked == true)
-            {
-                await new AutoDomainTask(rt, _engine.Config).RunAsync(new AutoDomainParam(0), ct);
-            }
-            if (OdSereniteaPot.IsChecked == true)
-            {
-                await new BetterGenshinImpact.GameTask.Common.Job.GoToSereniteaPotTask(rt, _engine.Config).RunAsync(new BetterGenshinImpact.GameTask.Common.Job.SereniteaPotParam(), ct);
-            }
-        });
+            Daily.Save(OdEnabled.IsChecked == true, OdFirst.Text ?? "", OdSecond.Text ?? "");
+            DailyMessage(Daily.Plan.Enabled ? "已保存，定时运行已启用" : "已保存，定时运行已暂停");
+        }
+        catch (Exception ex) { DailyMessage(ex.Message); }
+    }
+
+    /// <summary>使用同一套一条龙执行器手动运行。</summary>
+    private async void OnRunOneDragonClick(object? sender, RoutedEventArgs e)
+    {
+        try { DailyMessage(""); await Daily.RunNowAsync(); }
+        catch (Exception ex) { DailyMessage(ex.Message); }
+    }
+
+    /// <summary>无需启动游戏即可复查权限。</summary>
+    private async void OnCheckDaily(object? sender, RoutedEventArgs e)
+    {
+        OdCheck.IsEnabled = false;
+        await Daily.ProbeAsync();
+    }
+
+    /// <summary>在访达打开运行记录。</summary>
+    private void OnOpenRuns(object? sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/open")
+            { ArgumentList = { Path.Combine(DailyClient.Root, "runs") }, UseShellExecute = false }); }
+        catch (Exception ex) { DailyMessage(ex.Message); }
+    }
+
+    /// <summary>隐藏主窗口，时钟仍归本应用持有。</summary>
+    private void OnHideClient(object? sender, RoutedEventArgs e) => Hide();
+
+    /// <summary>从菜单栏恢复窗口并进入一条龙页面。</summary>
+    public void ShowDaily() => ShowPage("onedragon");
+
+    /// <summary>从后台直接回到独立任务，不触发任务。</summary>
+    public void ShowSolo() => ShowPage("solotasks");
+
+    /// <summary>共用主窗口，保留未保存的编辑。</summary>
+    private void ShowPage(string page)
+    {
+        if (!IsVisible) Show();
+        WindowState = WindowState.Normal;
+        RootNav.SelectedItem = RootNav.MenuItems.OfType<FANavigationViewItem>().First(x => x.Tag?.ToString() == page);
+        Activate();
     }
 
     private void OnRefreshPathingClick(object? sender, RoutedEventArgs e) => RefreshPathingFiles();
@@ -377,7 +416,18 @@ public partial class MainWindow : Window
         });
     }
 
-    private void OnStopTaskClick(object? sender, RoutedEventArgs e) => _engine.StopCurrentTask();
+    /// <summary>独立任务页的停止不转发给一条龙。</summary>
+    private void OnStopSoloClick(object? sender, RoutedEventArgs e)
+    {
+        if (_engine.IsBusy && !Daily.Running) _engine.StopCurrentTask();
+    }
+
+    private void OnStopTaskClick(object? sender, RoutedEventArgs e)
+    {
+        if (!Daily.Running) { _engine.StopCurrentTask(); return; }
+        try { Daily.RequestStop(); }
+        catch (Exception ex) { DailyMessage(ex.Message); }
+    }
 
     private void OnAutoFillPlayCoverPathClick(object? sender, RoutedEventArgs e)
     {

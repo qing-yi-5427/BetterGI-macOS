@@ -65,6 +65,16 @@ public class AutoDomainParam : BaseTaskParam
     [JsonIgnore]
     public int DomainRoundNum { get; set; }
 
+#if MACOS
+    /// <summary>主仓确认没有后续培养目标后才允许调用外层备选任务。</summary>
+    [JsonIgnore] public bool GuideFinished { get; set; }
+    /// <summary>限制提升指南可执行的天赋来源，未指定时保持上游行为。</summary>
+    [JsonIgnore] public string? AllowedTalentDomain { get; set; }
+    /// <summary>限定允许的天赋材料家族，绝不自动切换武器秘境。</summary>
+    [JsonIgnore] public HashSet<string> AllowedTalentFamilies { get; set; } = [];
+    /// <summary>仅记录本轮实际打开材料弹窗且已核清零缺口的家族。</summary>
+    [JsonIgnore] public HashSet<string> VerifiedCompleteFamilies { get; } = [];
+#endif
     public string CombatStrategyPath { get; set; }
 
     // 刷副本使用的队伍名称

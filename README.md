@@ -1,3 +1,13 @@
+# BetterGI for macOS · PlayCover
+
+面向 Apple Silicon 的社区适配版。支持原生和虚拟显示器、独立任务、自定义一条龙、菜单栏定时与可选的 QQ 结果通知。首次启动时定时、推送和树脂任务均关闭。
+
+**[macOS 构建与配置](Docs/macOS.md)** · [独立任务说明](BetterGenshinImpact.Mac/独立任务.md) · [上游项目](https://github.com/babalae/better-genshin-impact) · [原始 macOS 移植](https://github.com/pokemc32ryan/better-genshin-impact)
+
+本分支保留上游 GPL-3.0 许可证、贡献历史和文档。下方 Windows 下载与功能介绍来自上游，macOS 功能范围及配置请以本分支指南为准。
+
+---
+
 <div align="center">
   <h1 align="center">
     <a href="https://www.bettergi.com/"><img src="https://img.alicdn.com/imgextra/i4/2042484851/O1CN016PuRSW1lhoOl4tcHS_!!2042484851.png" width="190"></a>
@@ -100,6 +110,8 @@ BetterGI · 更好的原神， 一个基于计算机视觉技术，意图让原�
 详细使用指南请看：[快速上手](https://www.bettergi.com/quickstart.html)
 
 ## macOS (Apple Silicon + PlayCover) 适配版
+
+一条龙的运行环境、通知和独立任务请参阅 [macOS 指南](Docs/macOS.md)。
 
 本仓库已新增原生 **macOS Apple Silicon (`osx-arm64`)** 适配（`BetterGenshinImpact.Mac` + `MacNative`），专为 **PlayCover 原神（配合键鼠插件，如 `UnideskInput`）** 打造，完整复用 BetterGI 核心识图、PP-OCRv6、自动拾取、自动剧情、自动吃药、独立任务与地图追踪引擎，并采用 `Avalonia 12` + `FluentAvaloniaUI` 提供与原版一致的 Fluent 原生窗口体验。
 

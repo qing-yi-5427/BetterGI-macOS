@@ -1,0 +1,4 @@
+pyobjc-framework-Cocoa
+pyobjc-framework-Quartz
+requests>=2.32
+PyYAML>=6

@@ -7,6 +7,8 @@ using Avalonia.Media.Imaging;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.Runtime;
+using BetterGenshinImpact.GameTask.SoloTask;
+using BetterGenshinImpact.GameTask.SoloTask.Execution;
 using BetterGenshinImpact.Mac.Platform;
 using BetterGenshinImpact.Service.Interface;
 using Microsoft.Extensions.Logging;
@@ -186,48 +188,100 @@ public sealed class MacEngineService : IDisposable
         return new Bitmap(ms);
     }
 
-    public void RunSoloTaskAsync(string taskName, Func<GameRuntime, CancellationToken, Task> taskBody)
+    /// <summary>地图追踪和独立任务共用同一执行槽，直到主仓结束清理才能再次启动。</summary>
+    public bool IsBusy => _activeTaskCts != null;
+
+    /// <summary>显示真实的业务结果。主仓的 Completed 仅代表任务正常返回。</summary>
+    internal static string Describe(SoloTaskRunResult result)
     {
-        if (!IsAttached)
+        var label = result.Outcome switch
         {
-            _logger.LogWarning("请先点击「启动」连接到 PlayCover 原神窗口，再运行任务：{Task}", taskName);
-            return;
+            SoloTaskRunOutcome.Cancelled => "已停止",
+            SoloTaskRunOutcome.Faulted => "运行异常",
+            SoloTaskRunOutcome.Rejected => "未启动",
+            _ => result.TaskResult?.Kind switch
+            {
+                SoloTaskResultKind.Succeeded => "已完成",
+                SoloTaskResultKind.Failed => "执行失败",
+                SoloTaskResultKind.Partial => "部分完成",
+                SoloTaskResultKind.Skipped => "已跳过",
+                _ => "已结束，结果未核实"
+            }
+        };
+        var detail = result.ErrorMessage ?? result.TaskResult?.Message;
+        return string.IsNullOrWhiteSpace(detail) ? label : $"{label} · {detail}";
+    }
+
+    /// <summary>只连接已打开的原神。自动连接的会话在结束后释放，保留用户手动启动的截屏。</summary>
+    internal Task<string> RunCardAsync(MacSoloPlan plan) =>
+        RunExclusiveAsync(plan.ComboTest ? "测试连招" : plan.Task.DisplayName, plan.Execute, true);
+
+    /// <summary>地图追踪沿用原入口，禁止抢占正在运行的任务。</summary>
+    public async void RunSoloTaskAsync(string taskName, Func<GameRuntime, CancellationToken, Task> taskBody)
+    {
+        try
+        {
+            await RunExclusiveAsync(taskName, ct => new TaskRunner().RunCurrentWithResultAsync(
+                taskBody, waitForMainUi: false, requestToken: ct, taskName: taskName), false);
         }
+        catch (Exception ex) { _logger.LogWarning("地图追踪未能运行 · {Reason}", ex.Message); }
+    }
 
-        StopCurrentTask();
-        _activeTaskCts = new CancellationTokenSource();
-        var ct = _activeTaskCts.Token;
+    /// <summary>获取当前游戏和截图通道，等待取消、清理输入及释放会话。</summary>
+    private async Task<string> RunExclusiveAsync(string name, Func<CancellationToken, Task<SoloTaskRunResult>> run, bool attach)
+    {
+        using var stop = new CancellationTokenSource();
+        if (Interlocked.CompareExchange(ref _activeTaskCts, stop, null) != null)
+            throw new InvalidOperationException("已有任务正在运行");
+        var attachedHere = false;
+        try
+        {
+            StateChanged?.Invoke();
+            if (!HasAccessibilityPermission || !HasScreenCapturePermission)
+                throw new InvalidOperationException("请先在启动页检查录屏和辅助功能权限");
+            if (!IsAttached)
+            {
+                if (!attach || !TryDetectPlayCoverGenshin(out var info) || info.IsOnScreen == 0 ||
+                    info.BundleId is not ("com.miHoYo.Yuanshen" or "com.miHoYo.GenshinImpact"))
+                    throw new InvalidOperationException("请先打开 PlayCover 原神，进入任务所需的游戏界面");
+                if (!await StartOrAttachAsync((nint)info.WindowId, stop.Token))
+                    throw new InvalidOperationException("未能连接原神，请检查启动页和日志");
+                attachedHere = true;
+            }
 
-        _logger.LogInformation("开始执行独立任务：{Task}", taskName);
-        _ = Task.Run(async () =>
+            if (CurrentRuntime?.Window is not MacGameWindow window || !window.IsAlive || window.IsMinimized ||
+                window.BundleId is not ("com.miHoYo.Yuanshen" or "com.miHoYo.GenshinImpact"))
+                throw new InvalidOperationException("当前连接不是可见的原神窗口");
+            window.Activate();
+            await Task.Delay(400, stop.Token);
+            if (!window.IsForeground) throw new InvalidOperationException("原神未在前台，已停止");
+            _logger.LogInformation("开始执行 · {Task}", name);
+            var result = await run(stop.Token);
+            var message = Describe(result);
+            _logger.LogInformation("{Task} · {Result}", name, message);
+            return message;
+        }
+        catch (OperationCanceledException) { return "已停止"; }
+        finally
         {
             try
             {
-                await new TaskRunner().RunCurrentAsync(taskBody, waitForMainUi: false, requestToken: ct, taskName: taskName);
-                _logger.LogInformation("任务执行完成：{Task}", taskName);
-            }
-            catch (OperationCanceledException)
-            {
-                _logger.LogWarning("任务已取消：{Task}", taskName);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "任务执行失败：{Task}", taskName);
+                if (attachedHere) await _runtimeService.StopAsync();
             }
             finally
             {
+                Interlocked.CompareExchange(ref _activeTaskCts, null, stop);
                 StateChanged?.Invoke();
             }
-        }, ct);
-
-        StateChanged?.Invoke();
+        }
     }
 
     public void StopCurrentTask()
     {
-        if (_activeTaskCts != null && !_activeTaskCts.IsCancellationRequested)
+        if (_activeTaskCts is { IsCancellationRequested: false } active)
         {
-            _activeTaskCts.Cancel();
+            try { active.Cancel(); }
+            catch (ObjectDisposedException) { return; }
             _logger.LogInformation("已发送停止信号给当前运行的任务。");
         }
         App.GetService<BetterGenshinImpact.Service.TaskStopService>()?.StopAll(default);
@@ -238,8 +292,12 @@ public sealed class MacEngineService : IDisposable
         _configService.Save();
     }
 
+    private int _disposed;
+
+    /// <summary>关窗和容器清理都可能请求释放运行环境。</summary>
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         StopAndDetach();
         _hotkeyService.Dispose();
     }

@@ -18,6 +18,12 @@ public sealed class MacInputBackend : IInputBackend
         _channel = new MacInputChannel((uint)windowId);
     }
 
+    /// <summary>由采用独立识别分辨率的任务将桌面像素映射为窗口内的实际逻辑点。</summary>
+    public MacInputBackend(nint windowId, Func<double, double, (double X, double Y)> mapPixels)
+    {
+        _channel = new MacInputChannel((uint)windowId, mapPixels);
+    }
+
     public InputBackendKind Kind => InputBackendKind.Win32;
 
     public IInputChannel Foreground => _channel;
@@ -40,9 +46,13 @@ internal sealed class MacInputChannel : InputChannelBase
     private bool _leftButtonDown;
     private bool _rightButtonDown;
 
-    public MacInputChannel(uint windowId)
+    // 仅在调用方将截帧归一化时使用自定义映射。
+    private readonly Func<double, double, (double X, double Y)>? _mapPixels;
+
+    public MacInputChannel(uint windowId, Func<double, double, (double X, double Y)>? mapPixels = null)
     {
         _windowId = windowId;
+        _mapPixels = mapPixels;
     }
 
     protected override void OnKeyDown(User32.VK key)
@@ -111,10 +121,22 @@ internal sealed class MacInputChannel : InputChannelBase
     {
         // PlayCover keyboard/mouse plugin reads CGMouseEventDeltaX/Y for 3D camera rotation.
         MacNative.bgi_mac_mouse_move_relative(dx, dy, _leftButtonDown ? 1 : 0, _rightButtonDown ? 1 : 0);
+        // 拖动后的抬起或下一次点击跟随新位置，不能回到上次绝对定位点。
+        _lastScreenX = _lastScreenY = double.NaN;
     }
 
     protected override void OnMoveTo(double absX, double absY)
     {
+        if (_mapPixels != null)
+        {
+            // 反解 DesktopRegion 的归一化。副屏的原点和缩放由窗口映射决定。
+            var size = Helpers.PrimaryScreen.WorkingArea;
+            var point = _mapPixels(absX * size.Width / 65535.0, absY * size.Height / 65535.0);
+            _lastScreenX = point.X;
+            _lastScreenY = point.Y;
+            MacNative.bgi_mac_mouse_move(point.X, point.Y);
+            return;
+        }
         // BetterGI normalizes absX/absY to [0..65535] over the primary display.
         // Convert directly to macOS logical screen points (backingScale cancels out!).
         MacNative.bgi_mac_get_main_screen_info(out double logicalW, out double logicalH, out _);

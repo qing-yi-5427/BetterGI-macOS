@@ -253,8 +253,18 @@ namespace BetterGenshinImpact.GameTask.AutoFishing
             _logger.LogWarning("请不要携带任何{Msg}，极有可能会误识别导致拖慢速度！", "跟宠");
             _logger.LogInformation(
                 $"当前参数：{param.WholeProcessTimeoutSeconds}，{param.ThrowRodTimeOutTimeoutSeconds}，{param.FishingTimePolicy}, {param.SaveScreenshotOnKeyTick}, {param.GameCultureInfo}");
+#if MACOS
+            // 只有鱼塘交互可见时才允许转动视角、修改时间或模拟交互。
+            using (var before = _runtime.CaptureToRectArea())
+            {
+                if (!BetterGenshinImpact.Mac.Services.MacSoloScene.HasFishingPrompt(before.SrcMat))
+                    return SoloTaskResult.Failed(SoloTaskReasons.PageNotReached, "请站到鱼塘边，出现「钓鱼」交互提示后再启动。未调整时间。");
+            }
+            // TaskRunner 已暂停实时触发器，无需关闭用户原有的半自动钓鱼配置。
+#else
             _config.AutoFishingConfig.Enabled = false;
             _logger.LogInformation("全自动运行时，自动切换实时任务中的半自动钓鱼功能为关闭状态");
+#endif
 
             async Task tickARound()
             {

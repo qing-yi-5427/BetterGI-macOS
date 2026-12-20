@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -19,6 +20,7 @@ using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Recognition.OCR.Paddle;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
+using BetterGenshinImpact.GameTask.AutoSkip;
 using BetterGenshinImpact.GameTask.AutoTrackPath;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
 using BetterGenshinImpact.GameTask.Common.Job;
@@ -38,6 +40,7 @@ using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.View.Converters;
 using BetterGenshinImpact.View.Pages;
 using BetterGenshinImpact.View.Windows;
+using BetterGenshinImpact.ViewModel.Message;
 using BetterGenshinImpact.ViewModel.Pages.Plugins;
 using BetterGenshinImpact.ViewModel.Pages.View;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -145,7 +148,6 @@ public partial class CommonSettingsPageViewModel : ViewModel
         _configService = configService;
         _tpConfig = Config.TpConfig;
         Config.MaskWindowConfig.EnsureOverlayMetricItems();
-        Config.MaskWindowConfig.MigrateLegacyOverlayMetricsLayout();
         _navigationService = navigationService;
         _notificationService = notificationService;
         _customHtmlMaskService = customHtmlMaskService;
@@ -164,7 +166,8 @@ public partial class CommonSettingsPageViewModel : ViewModel
         // 设置页需要可绑定对象，避免把 Dictionary<string, bool> 直接暴露给 XAML 并丢失固定枚举顺序。
         OverlayMetricItems = new ObservableCollection<OverlayMetricSettingItem>(
             OverlayMetricItemDefaults.AllItems.Select(item => new OverlayMetricSettingItem(Config.MaskWindowConfig, item, OnRefreshMaskSettings)));
-        OverlayStyleSettingGroups = OverlayStyleSettingGroup.Create(Config.MaskWindowConfig, OnOverlayStyleChanged);
+        OverlayStyleSettingGroups = OverlayStyleSettingGroup.Create(Config.MaskWindowConfig, Config.AutoSkipConfig, OnOverlayStyleChanged);
+        WeakReferenceMessenger.Default.Register<OverlaySettingsFocusMessage>(this, (_, message) => FocusOverlayStyleGroup(message.Kind));
         InitializeCountries();
         InitializeMiyousheCookie();
         // 界面语言、游戏语言列表随插件启用、停用变化
@@ -182,6 +185,12 @@ public partial class CommonSettingsPageViewModel : ViewModel
     public PluggableItemViewModel OcrModel { get; }
     public ObservableCollection<OverlayMetricSettingItem> OverlayMetricItems { get; }
     public ObservableCollection<OverlayStyleSettingGroup> OverlayStyleSettingGroups { get; }
+
+    /// <summary>
+    /// 「启用遮罩窗口」设置卡片是否展开，供其他页面跳转定位时展开
+    /// </summary>
+    [ObservableProperty]
+    private bool _isMaskSettingsExpanded;
     public ObservableCollection<string> CountryList { get; } = new();
     public ObservableCollection<string> Areas { get; } = new();
 
@@ -391,6 +400,32 @@ public partial class CommonSettingsPageViewModel : ViewModel
         OnRefreshMaskSettings();
     }
 
+    /// <summary>
+    /// 展开遮罩设置与目标分组，并请求视图滚动到该分组
+    /// </summary>
+    private void FocusOverlayStyleGroup(OverlayStyleSettingGroupKind kind)
+    {
+        var group = OverlayStyleSettingGroups.FirstOrDefault(g => g.Kind == kind);
+        if (group == null)
+        {
+            return;
+        }
+
+        IsMaskSettingsExpanded = true;
+        group.IsExpanded = true;
+        group.FocusRequestId++;
+    }
+
+    /// <summary>
+    /// 开启遮罩拖拽编辑模式，用于在游戏画面上调整剧情简介等区域的位置和大小
+    /// </summary>
+    [RelayCommand]
+    private void OnEnterOverlayLayoutEdit()
+    {
+        Config.MaskWindowConfig.OverlayLayoutEditEnabled = true;
+        OnRefreshMaskSettings();
+    }
+
     [RelayCommand]
     private void OnResetOverlayStyle()
     {
@@ -430,7 +465,8 @@ public partial class CommonSettingsPageViewModel : ViewModel
         c.LogTextBoxWidthRatio = 477.0 / 1920;
         c.LogTextBoxHeightRatio = 188.0 / 1080;
 
-        c.ResetOverlayMetricsLayout();
+        c.ResetSynopsisLayout();
+        Config.SkillCdConfig.ResetLayout();
 
         OnRefreshMaskSettings();
     }
@@ -805,23 +841,56 @@ public partial class CommonSettingsPageViewModel : ViewModel
 // 只服务于设置页：把遮罩显示开关、样式配置和辅助入口组织成折叠分组。
 public sealed class OverlayStyleSettingGroup : ObservableObject
 {
-    private readonly MaskWindowConfig? _config;
+    // 开关所在的配置对象，通常是 MaskWindowConfig；剧情简介的开关在 AutoSkipConfig 上
+    private readonly object? _config;
     private readonly System.Reflection.PropertyInfo? _switchProperty;
     private readonly Action? _onSwitchChanged;
+    private bool _isExpanded;
+    private int _focusRequestId;
 
     public OverlayStyleSettingGroup(string name, string description, OverlayStyleSettingGroupKind kind, IEnumerable<OverlayStyleSettingItem> items,
-        MaskWindowConfig? config = null, string? switchPropertyName = null, Action? onSwitchChanged = null)
+        object? config = null, string? switchPropertyName = null, Action? onSwitchChanged = null)
     {
         Name = name;
         Description = description;
         Kind = kind;
         Items = new ObservableCollection<OverlayStyleSettingItem>(items);
         _config = config;
-        _switchProperty = switchPropertyName == null
+        _switchProperty = switchPropertyName == null || config == null
             ? null
-            : typeof(MaskWindowConfig).GetProperty(switchPropertyName)
+            : config.GetType().GetProperty(switchPropertyName)
               ?? throw new ArgumentException($"Unknown mask switch property: {switchPropertyName}", nameof(switchPropertyName));
         _onSwitchChanged = onSwitchChanged;
+
+        // 开关可能在其他页面被修改（如剧情简介开关），配置变化时同步刷新
+        if (_switchProperty != null && config is INotifyPropertyChanged notifier)
+        {
+            notifier.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == _switchProperty.Name)
+                {
+                    OnPropertyChanged(nameof(SwitchValue));
+                }
+            };
+        }
+    }
+
+    /// <summary>
+    /// 分组卡片是否展开
+    /// </summary>
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set => SetProperty(ref _isExpanded, value);
+    }
+
+    /// <summary>
+    /// 定位请求序号，每次递增时视图把该分组滚动到可见位置
+    /// </summary>
+    public int FocusRequestId
+    {
+        get => _focusRequestId;
+        set => SetProperty(ref _focusRequestId, value);
     }
 
     public string Name { get; }
@@ -835,6 +904,8 @@ public sealed class OverlayStyleSettingGroup : ObservableObject
     public bool IsMetricsGroup => Kind == OverlayStyleSettingGroupKind.Metrics;
 
     public bool IsCustomHtmlGroup => Kind == OverlayStyleSettingGroupKind.CustomHtml;
+
+    public bool IsSynopsisGroup => Kind == OverlayStyleSettingGroupKind.Synopsis;
 
     public bool HasSwitch => _switchProperty != null;
 
@@ -866,7 +937,7 @@ public sealed class OverlayStyleSettingGroup : ObservableObject
         OnPropertyChanged(nameof(SwitchValue));
     }
 
-    public static ObservableCollection<OverlayStyleSettingGroup> Create(MaskWindowConfig config, Action onChanged)
+    public static ObservableCollection<OverlayStyleSettingGroup> Create(MaskWindowConfig config, AutoSkipConfig autoSkipConfig, Action onChanged)
     {
         return
         [
@@ -895,19 +966,7 @@ public sealed class OverlayStyleSettingGroup : ObservableObject
                 OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.StatusShadowBlurRadius), "状态栏阴影模糊半径", "状态栏阴影的扩散范围，数值越大阴影越柔和。", onChanged),
             ], config, nameof(MaskWindowConfig.ShowStatus), onChanged),
             new OverlayStyleSettingGroup("性能指标遮罩", "显示帧率、处理耗时和硬件占用等运行指标。", OverlayStyleSettingGroupKind.Metrics, [
-                OverlayStyleSettingItem.Color(config, nameof(MaskWindowConfig.MetricsPanelBackgroundColor), "指标栏背景色", "指标栏底色。", onChanged),
-                OverlayStyleSettingItem.Color(config, nameof(MaskWindowConfig.MetricsPanelBorderColor), "指标栏边框颜色", "指标栏边框颜色。边框粗细为 0 时不会显示边框。", onChanged),
-                OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.MetricsPanelBorderThickness), "指标栏边框粗细", "指标栏边框线宽。填 0 表示不显示边框。", onChanged),
-                OverlayStyleSettingItem.Color(config, nameof(MaskWindowConfig.MetricsTextColor), "指标文字颜色", "指标文字颜色。", onChanged),
-                OverlayStyleSettingItem.Slider(config, nameof(MaskWindowConfig.MetricsFontScale), "指标栏缩放率", "启用遮罩缩放后，在指标字号和布局尺寸的基础上叠加缩放，范围为 0.5-3.0 倍。", MaskWindowConfig.MinLogFontScale, MaskWindowConfig.MaxLogFontScale, 0.1, onChanged),
-                OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.MetricsFontSize), "指标文字大小", "指标栏字号。", onChanged),
-                OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.MetricsLineHeight), "指标单行高度", "每一行指标占用的高度。", onChanged),
-                OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.MetricsItemWidth), "单个指标项宽度", "每个指标项占用的宽度。", onChanged),
-                OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.MetricsNameColumnWidth), "指标名称列宽度", "指标名称这一列的宽度。", onChanged),
-                OverlayStyleSettingItem.Bool(config, nameof(MaskWindowConfig.MetricsShadowEnabled), "显示指标栏阴影", "开启后指标栏在复杂背景上更容易看清。", onChanged),
-                OverlayStyleSettingItem.Color(config, nameof(MaskWindowConfig.MetricsShadowColor), "指标栏阴影颜色", "指标栏阴影颜色。", onChanged),
-                OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.MetricsShadowOpacity), "指标栏阴影透明度", "指标栏阴影强度，0 表示没有阴影，1 表示最明显。", onChanged),
-                OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.MetricsShadowBlurRadius), "指标栏阴影模糊半径", "指标栏阴影的扩散范围，数值越大阴影越柔和。", onChanged),
+                // 指标栏使用固定配色和尺寸，不提供样式配置，这里只保留开关和下方的指标勾选。
             ], config, nameof(MaskWindowConfig.ShowOverlayMetrics), onChanged),
             new OverlayStyleSettingGroup("方位遮罩", "在小地图周围显示东、南、西、北文字，辅助判断朝向。", OverlayStyleSettingGroupKind.Direction, [
                 OverlayStyleSettingItem.Color(config, nameof(MaskWindowConfig.DirectionTextColor), "方位文字颜色", "小地图周围方位文字的颜色。", onChanged),
@@ -926,6 +985,13 @@ public sealed class OverlayStyleSettingGroup : ObservableObject
                 OverlayStyleSettingItem.Color(config, nameof(MaskWindowConfig.RecognitionTextColor), "识别文字颜色", "普通识别结果文字的颜色。", onChanged),
                 OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.RecognitionTextFontSize), "识别文字大小", "普通识别结果文字的基础字号。", onChanged),
             ], config, nameof(MaskWindowConfig.DisplayRecognitionResultsOnMask), onChanged),
+            new OverlayStyleSettingGroup("剧情简介遮罩", "触发对话后在游戏画面上展示本轮对话的剧情简介。开关与「触发器设置 - 自动剧情」中的显示剧情简介相同。", OverlayStyleSettingGroupKind.Synopsis, [
+                OverlayStyleSettingItem.Color(config, nameof(MaskWindowConfig.SynopsisTextColor), "简介文字颜色", "简介正文的颜色。", onChanged),
+                OverlayStyleSettingItem.Color(config, nameof(MaskWindowConfig.SynopsisBackgroundColor), "简介底板颜色", "简介面板的底色，可调整不透明度。底板越不透明，文字越容易和游戏画面区分。", onChanged),
+                OverlayStyleSettingItem.Color(config, nameof(MaskWindowConfig.SynopsisAccentColor), "简介强调色", "标题、边框以及简介中关键词的颜色。", onChanged),
+                OverlayStyleSettingItem.Number(config, nameof(MaskWindowConfig.SynopsisFontSize), "简介文字大小", "简介正文的基础字号，范围 10-72。", onChanged),
+                OverlayStyleSettingItem.Slider(config, nameof(MaskWindowConfig.SynopsisFontScale), "简介缩放率", "启用遮罩字体缩放后，在简介字号的基础上叠加缩放，范围为 0.5-3.0 倍。", MaskWindowConfig.MinLogFontScale, MaskWindowConfig.MaxLogFontScale, 0.1, onChanged),
+            ], autoSkipConfig, nameof(AutoSkipConfig.SynopsisEnabled), onChanged),
             new OverlayStyleSettingGroup("自定义 HTML 遮罩", "用 HTML 制作遮罩。", OverlayStyleSettingGroupKind.CustomHtml, [
                 OverlayStyleSettingItem.Bool(config, nameof(MaskWindowConfig.CustomHtmlMaskClickThrough), "HTML 遮罩鼠标穿透", "开启后鼠标可穿透遮罩；关闭后 HTML 内容可以接收点击和输入。", onChanged),
                 OverlayStyleSettingItem.Bool(config, nameof(MaskWindowConfig.CustomHtmlMaskAutoReloadOnSave), "保存后自动刷新 HTML", "开启后保存 HTML 会立即刷新已经打开的自定义遮罩。", onChanged),
@@ -949,29 +1015,6 @@ public sealed class OverlayStyleSettingGroup : ObservableObject
 
 public sealed class OverlayStyleSettingItem : ObservableObject
 {
-    private static readonly IReadOnlyList<OverlayStyleColorOption> BaseColorOptions =
-    [
-        new("透明", MaskWindowConfig.DefaultTransparentColor),
-        new("几乎透明黑色", MaskWindowConfig.DefaultOverlayWindowBackgroundColor),
-        new("半透明黑色", MaskWindowConfig.DefaultPanelBorderColor),
-        new("浅灰色", "LightGray"),
-        new("白色", "White"),
-        new("黑色", "Black"),
-        new("纯黑色", MaskWindowConfig.DefaultShadowColor),
-        new("浅绿色", "LightGreen"),
-        new("绿色", "Green"),
-        new("红色", "Red"),
-        new("橙色", "Orange"),
-        new("黄色", "Yellow"),
-        new("天蓝色", "DeepSkyBlue"),
-        new("蓝色", "DodgerBlue"),
-        new("紫色", "Purple"),
-        new("粉色", "HotPink")
-    ];
-
-    private static readonly OverlayStyleColorOption WineColorOption =
-        new("Wine 兼容半透明黑色", MaskWindowConfig.DefaultWineOverlayBackgroundColor);
-
     private readonly MaskWindowConfig _config;
     private readonly System.Reflection.PropertyInfo _property;
     private readonly Action _onChanged;
@@ -1024,22 +1067,6 @@ public sealed class OverlayStyleSettingItem : ObservableObject
         }
     }
 
-    public IReadOnlyList<OverlayStyleColorOption> ColorOptions
-    {
-        get
-        {
-            var commonColorOptions = GetCommonColorOptions();
-            var currentValue = FormatValue(_property.GetValue(_config));
-            if (string.IsNullOrWhiteSpace(currentValue)
-                || commonColorOptions.Any(option => string.Equals(option.Value, currentValue, StringComparison.OrdinalIgnoreCase)))
-            {
-                return commonColorOptions;
-            }
-
-            return [.. commonColorOptions, new OverlayStyleColorOption($"当前自定义颜色（{currentValue}）", currentValue)];
-        }
-    }
-
     public string ColorValue
     {
         get => FormatValue(_property.GetValue(_config));
@@ -1054,7 +1081,6 @@ public sealed class OverlayStyleSettingItem : ObservableObject
 
             _property.SetValue(_config, value);
             OnPropertyChanged();
-            OnPropertyChanged(nameof(ColorOptions));
             _onChanged();
         }
     }
@@ -1124,7 +1150,6 @@ public sealed class OverlayStyleSettingItem : ObservableObject
     public void RefreshFromConfig()
     {
         OnPropertyChanged(nameof(TextValue));
-        OnPropertyChanged(nameof(ColorOptions));
         OnPropertyChanged(nameof(ColorValue));
         OnPropertyChanged(nameof(BoolValue));
         OnPropertyChanged(nameof(SliderValue));
@@ -1159,47 +1184,6 @@ public sealed class OverlayStyleSettingItem : ObservableObject
             _ => value.ToString() ?? string.Empty
         };
     }
-
-    private static IReadOnlyList<OverlayStyleColorOption> GetCommonColorOptions()
-    {
-        return WinePlatformAddon.IsRunningOnWine ? [.. BaseColorOptions, WineColorOption] : BaseColorOptions;
-    }
-}
-
-public sealed class OverlayStyleColorOption
-{
-    private static readonly BrushConverter BrushConverter = new();
-
-    public OverlayStyleColorOption(string displayName, string value)
-    {
-        DisplayName = displayName;
-        Value = value;
-        SwatchBrush = CreateSwatchBrush(value);
-    }
-
-    public string DisplayName { get; }
-
-    public string Value { get; }
-
-    public Brush SwatchBrush { get; }
-
-    private static Brush CreateSwatchBrush(string value)
-    {
-        try
-        {
-            if (BrushConverter.ConvertFromString(value) is Brush brush)
-            {
-                brush.Freeze();
-                return brush;
-            }
-        }
-        catch
-        {
-            // 历史配置可能存在手动填写的无效颜色，色块失败时不影响下拉项显示。
-        }
-
-        return Brushes.Transparent;
-    }
 }
 
 public enum OverlayStyleSettingGroupKind
@@ -1210,7 +1194,8 @@ public enum OverlayStyleSettingGroupKind
     Metrics,
     Direction,
     Recognition,
-    CustomHtml
+    CustomHtml,
+    Synopsis
 }
 
 public enum OverlayStyleSettingKind

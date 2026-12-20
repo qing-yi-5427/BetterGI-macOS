@@ -71,9 +71,12 @@ public sealed class MacRuntimeProvider(
 
     public GameRuntime AttachTo(nint hWnd)
     {
+        if (MacNative.bgi_mac_get_window_info((uint)hWnd, out var info) == 0 ||
+            info.BundleId is not ("com.miHoYo.Yuanshen" or "com.miHoYo.GenshinImpact"))
+            throw new InvalidOperationException("请连接原神的游戏窗口");
         SystemControl.ActivateWindow(hWnd);
-
-        var window = new MacGameWindow(hWnd);
+        var standard = MacGameWindow.StandardContent(info);
+        var window = new MacGameWindow(hWnd, standard);
         IGameCapture? capture = null;
         try
         {
@@ -84,7 +87,7 @@ public sealed class MacRuntimeProvider(
 
             var systemInfo = new SystemInfo(window.Viewport, maskWindowDrawingBoard);
             var config = configService.Get();
-            capture = new ScreenCaptureKitGameCapture();
+            capture = new ScreenCaptureKitGameCapture { NormalizeContent = standard };
             capture.Start(hWnd, GameCaptureSettings.From(config));
 
             logger.LogInformation(
@@ -92,11 +95,20 @@ public sealed class MacRuntimeProvider(
                 window.ProcessName, window.Handle, window.ProcessId,
                 window.Viewport.Width, window.Viewport.Height, window.Viewport.DpiScale);
 
+            // 非标准比例仍沿用已有的原生截屏逻辑。常规 PlayCover 窗口在独立任务中按内容区反算输入。
+            MacNative.bgi_mac_bind_input_window((uint)hWnd);
+            (double X, double Y) Map(double x, double y)
+            {
+                if (!window.IsForeground || MacNative.bgi_mac_get_window_info((uint)hWnd, out var current) == 0 ||
+                    current.IsOnScreen == 0 || current.Pid != window.ProcessId)
+                    throw new InvalidOperationException("原神窗口不可操作");
+                return MacGameWindow.MapPoint(current, x, y);
+            }
             return new GameRuntime(
                 Kind,
                 window,
                 capture,
-                new MacInputBackend(hWnd),
+                standard ? new MacInputBackend(hWnd, Map) : new MacInputBackend(hWnd),
                 systemInfo,
                 maskWindowDrawingBoard,
                 maskWindowMapState);

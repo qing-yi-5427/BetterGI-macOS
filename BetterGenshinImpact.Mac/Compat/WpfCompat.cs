@@ -43,6 +43,16 @@ namespace System.Windows
         public readonly double Right => X + Width;
         public readonly double Bottom => Y + Height;
         public readonly bool IsEmpty => Width <= 0 || Height <= 0;
+        /// <summary>技能冷却布局使用的左上角。</summary>
+        public readonly Point TopLeft => new(X, Y);
+        /// <summary>与 WPF 的原地矩形并集一致。</summary>
+        public void Union(Rect other)
+        {
+            if (other.IsEmpty) return;
+            if (IsEmpty) { this = other; return; }
+            double x = Math.Min(X, other.X), y = Math.Min(Y, other.Y);
+            this = new Rect(x, y, Math.Max(Right, other.Right) - x, Math.Max(Bottom, other.Bottom) - y);
+        }
         public static Rect Empty => new(0, 0, 0, 0);
 
         public Rect(double x, double y, double width, double height)

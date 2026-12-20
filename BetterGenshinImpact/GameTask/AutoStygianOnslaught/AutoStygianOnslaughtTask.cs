@@ -93,6 +93,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
     /// 本任务专用原因码：幽境危战的紊乱爆发期已结束，未执行挑战。
     /// </summary>
     public const string EventEndedReason = "event_ended";
+#if MACOS
+    private bool _eventNotListed;
+#endif
 
     /// <summary>
     /// 日志与通知中使用的任务名称。
@@ -244,6 +247,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         _isLastRound = false;
         _rewardStopped = false;
         _hasBattled = false;
+#if MACOS
+        _eventNotListed = false;
+#endif
         // 1. 参数校验：首领序号只能是 1—3
         if (param.BossNum is < 1 or > 3)
         {
@@ -295,12 +301,18 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         if (!shouldContinuePostProcessing)
         {
             Notify.Event(NotificationEvent.DomainEnd).Success($"{TaskName}结束");
+#if MACOS
+            if (_eventNotListed)
+                return SoloTaskResult.Skipped("event_not_listed", "活动一览中未找到幽境危战，未进入挑战。");
+#endif
             return SoloTaskResult.Skipped(EventEndedReason, "幽境危战紊乱爆发期已结束，未执行挑战。");
         }
 
         // 5. 后处理：分解圣遗物
         await _runtime.Delay(3000, ct);
+#if !MACOS
         await ArtifactSalvage();
+#endif
         Notify.Event(NotificationEvent.DomainEnd).Success($"{TaskName}结束");
 
         // 按树脂设置刷取完成返回成功；树脂不足等提前结束为“已执行，未核验”
@@ -316,7 +328,18 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         // 阶段1：导航到秘境 - 状态机自动驱动
         // MainWorld → EventMenu → StygianOnslaughtPage → TeleportMap → DomainEntrance → DifficultySelect → DomainLobby → BossSelect → BattleArena
         await new ReturnMainUiTask(_runtime).Start(_ct);
+#if MACOS
+        await HandleMainWorldState(page);
+        if (!await SelectPlayCoverEventAsync())
+        {
+            await new ReturnMainUiTask(_runtime).Start(_ct);
+            _eventNotListed = true;
+            return false;
+        }
+        CurrentState = StygianState.StygianOnslaughtPage;
+#else
         await RunStateMachineUntil(page, StygianState.StygianOnslaughtPage);
+#endif
         await RunStateMachineUntil(page, [StygianState.BattleArena, StygianState.MainWorld]);
 
         if (CurrentState == StygianState.MainWorld)
@@ -466,11 +489,59 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         return StateHandlerResult.Success; // 等待转换到 EventMenu 或 StygianOnslaughtPage
     }
 
+#if MACOS
+    /// <summary>只点击识别到的活动项。PlayCover 的普通移动不会拖动列表，使用滚轮并检查内容是否已停止变化。</summary>
+    private async Task<bool> SelectPlayCoverEventAsync()
+    {
+        string? previous = null;
+        var unchanged = 0;
+        for (int scan = 0; scan < 10; scan++)
+        {
+            await _runtime.Delay(scan == 0 ? 950 : 720, _ct);
+            using var area = _runtime.CaptureToRectArea();
+            if (DetectStygianOnslaughtPage(area)) return true;
+            if (!DetectEventMenu(area))
+            {
+                if (previous == null && scan < 3) continue;
+                throw new InvalidOperationException("未能核实活动一览，未选择活动。");
+            }
+            var rows = area.FindMulti(RecognitionObject.Ocr(190, 204, 311, 666))
+                .Where(row => row.Text.Trim().Length >= 2).OrderBy(row => row.Y).ToList();
+            var target = rows.FirstOrDefault(row => row.Text.Replace(" ", "").Contains("幽境危战"));
+            if (target != null)
+            {
+                target.Click();
+                for (int wait = 0; wait < 5; wait++)
+                {
+                    await _runtime.Delay(420, _ct);
+                    using var detail = _runtime.CaptureToRectArea();
+                    if (DetectStygianOnslaughtPage(detail)) return true;
+                }
+                throw new InvalidOperationException("活动详情标题未通过核验，未进入挑战。");
+            }
+            if (rows.Count == 0) throw new InvalidOperationException("未能读取活动列表，未进入挑战。");
+            var names = string.Join("|", rows.Select(row => row.Text.Trim()));
+            unchanged = names == previous ? unchanged + 1 : 0;
+            Logger.LogInformation("已核对活动列表 {Count} 项，尚未发现幽境危战", rows.Count);
+            if (unchanged >= 2 && scan >= 3) return false;
+            _runtime.GameRegion1080PPosMove(343, 528);
+            await _runtime.Delay(130, _ct);
+            InputHub.Foreground.Mouse.VerticalScroll(previous == null ? 8 : -4);
+            previous = names;
+        }
+        throw new InvalidOperationException("未能确认活动列表末尾，未进入挑战。");
+    }
+#endif
+
     [StateHandler(StygianState.EventMenu, RetryTimeout = 30000)]
     private async Task<StateHandlerResult> HandleEventMenuState(BvPage page)
     {
         Logger.LogInformation($"{TaskName}：在活动菜单中查找幽境危战");
 
+#if MACOS
+        if (!await SelectPlayCoverEventAsync()) throw new InvalidOperationException("未找到幽境危战");
+        return StateHandlerResult.Success;
+#else
         // 列表区域：左上角(195, 201), 右下角(491, 855)，基于 1080P
         var listCenterX = (195 + 491) / 2;  // 343
         var listCenterY = (201 + 855) / 2;  // 528
@@ -511,6 +582,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         // 若检测不到 StygianOnslaughtPage，基类会累计当前 EventMenu 状态的转场超时次数，并在超限后退出。
         Logger.LogWarning($"{TaskName}：未找到幽境危战，尝试检测 StygianOnslaughtPage");
         return StateHandlerResult.Success;
+#endif
     }
 
     [StateHandler(StygianState.StygianOnslaughtPage, RetryTimes = 10)]

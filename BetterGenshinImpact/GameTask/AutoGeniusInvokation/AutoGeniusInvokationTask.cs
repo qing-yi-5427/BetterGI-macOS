@@ -55,6 +55,11 @@ public class AutoGeniusInvokationTask(GameRuntime runtime, AllConfig config)
                 SoloTaskResult.Failed(SoloTaskReasons.InvalidParameter, $"七圣召唤策略解析失败：{e.Message}"));
         }
 
+#if MACOS
+        if (!control.IsOpeningHand())
+            return Task.FromResult<SoloTaskResult<NoData>>(SoloTaskResult.Failed(SoloTaskReasons.PageNotReached,
+                "未识别到七圣召唤起始手牌，请进入与策略匹配的对局，在选择初始手牌时启动。"));
+#endif
         // 对局是同步执行的；取消和其他异常直接向上抛出，由调用方处理
         duel.Run(ct);
 

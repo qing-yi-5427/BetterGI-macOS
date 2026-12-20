@@ -83,7 +83,7 @@
         </ui:FANavigationView.FooterMenuItems>
 
         <!-- Page Content Area -->
-        <ScrollViewer Padding="24,20">
+        <ScrollViewer x:Name="PageScroll" Padding="24,20">
           <Grid>
             <!-- ==================== PAGE 1: 启动 (Home) ==================== -->
             <StackPanel x:Name="PageHome" Spacing="16" IsVisible="True">
@@ -240,83 +240,59 @@
             <!-- ==================== PAGE 3: 独立任务 (Solo Tasks) ==================== -->
             <StackPanel x:Name="PageSoloTasks" Spacing="12" IsVisible="False">
               <Grid ColumnDefinitions="*,Auto">
-                <StackPanel>
-                  <TextBlock Text="独立任务" FontSize="20" FontWeight="SemiBold" />
-                  <TextBlock Text="基于 BetterGI 原生核心任务引擎执行，按 F11 或点击停止按钮可随时中断。"
-                             FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <StackPanel Spacing="4">
+                  <TextBlock Text="独立任务" FontSize="21" FontWeight="SemiBold" />
+                  <TextBlock Text="使用当前游戏窗口，按 F11 停止。设置与一条龙分开保存。"
+                             FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
-                <Button Grid.Column="1" Content="停止当前任务 (F11)" Click="OnStopTaskClick" VerticalAlignment="Center" />
+                <Button Grid.Column="1" x:Name="SoloStop" Content="停止任务" Click="OnStopSoloClick" IsEnabled="False" VerticalAlignment="Center"/>
               </Grid>
-
-              <WrapPanel Orientation="Horizontal" ItemWidth="250">
-                <Border Margin="0,8,12,4" CornerRadius="8" Padding="16" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="自动秘境 (AutoDomain)" FontSize="14" FontWeight="SemiBold" />
-                    <TextBlock Text="自动进入秘境、战斗、领取奖励并循环刷取" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <Button Content="启动任务" Tag="AutoDomain" Click="OnRunSoloTaskClick" Classes="accent" />
-                  </StackPanel>
-                </Border>
-
-                <Border Margin="0,8,12,4" CornerRadius="8" Padding="16" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="自动战斗 (AutoFight)" FontSize="14" FontWeight="SemiBold" />
-                    <TextBlock Text="按队伍策略自动切换角色释放技能与普攻" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <Button Content="启动任务" Tag="AutoFight" Click="OnRunSoloTaskClick" Classes="accent" />
-                  </StackPanel>
-                </Border>
-
-                <Border Margin="0,8,12,4" CornerRadius="8" Padding="16" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="自动伐木 (AutoWood)" FontSize="14" FontWeight="SemiBold" />
-                    <TextBlock Text="自动使用王树瑞佑循环采集木材" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <Button Content="启动任务" Tag="AutoWood" Click="OnRunSoloTaskClick" Classes="accent" />
-                  </StackPanel>
-                </Border>
-
-                <Border Margin="0,8,12,4" CornerRadius="8" Padding="16" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="自动地脈花 (AutoLeyLine)" FontSize="14" FontWeight="SemiBold" />
-                    <TextBlock Text="自动追踪地脉衍出、战斗并领取经验/摩拉" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <Button Content="启动任务" Tag="AutoLeyLine" Click="OnRunSoloTaskClick" Classes="accent" />
-                  </StackPanel>
-                </Border>
-
-                <Border Margin="0,8,12,4" CornerRadius="8" Padding="16" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="自动讨伐首领 (AutoBoss)" FontSize="14" FontWeight="SemiBold" />
-                    <TextBlock Text="自动传送并反复讨伐世界首领领取材料" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <Button Content="启动任务" Tag="AutoBoss" Click="OnRunSoloTaskClick" Classes="accent" />
-                  </StackPanel>
-                </Border>
-
-                <Border Margin="0,8,12,4" CornerRadius="8" Padding="16" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="尘歌壶一键收取" FontSize="14" FontWeight="SemiBold" />
-                    <TextBlock Text="自动进入尘歌壶领取洞天宝钱与好感经验" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <Button Content="启动任务" Tag="SereniteaPot" Click="OnRunSoloTaskClick" Classes="accent" />
-                  </StackPanel>
-                </Border>
-              </WrapPanel>
+              <StackPanel x:Name="SoloHost"/>
             </StackPanel>
 
             <!-- ==================== PAGE 4: 一条龙 (OneDragon) ==================== -->
             <StackPanel x:Name="PageOneDragon" Spacing="14" IsVisible="False">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel>
-                  <TextBlock Text="一条龙" FontSize="20" FontWeight="SemiBold" />
-                  <TextBlock Text="按顺序自动完成每日委托奖励、合成树脂、刷秘境、收菜等日常流程。"
-                             FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="一条龙" FontSize="22" FontWeight="SemiBold"/>
+                  <TextBlock Text="完整日常  ·  PlayCover 国服" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
-                <Button Grid.Column="1" Content="运行一条龙" Classes="accent" Height="36" Click="OnRunOneDragonClick" />
+                <Button x:Name="OdStop" Grid.Column="1" Content="安全停止" IsVisible="False" Click="OnStopTaskClick" VerticalAlignment="Center" />
+                <Button x:Name="OdRun" Grid.Column="2" Content="立即运行" Classes="accent" Height="36" Click="OnRunOneDragonClick" VerticalAlignment="Center" />
               </Grid>
-
-              <Border CornerRadius="8" Padding="16" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+              <Border CornerRadius="10" Padding="18" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel x:Name="FlowHost"/>
+              </Border>
+              <Border CornerRadius="10" Padding="18" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel Spacing="14">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="每日定时" FontSize="16" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="OdNext" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" x:Name="OdEnabled" OnContent="启用" OffContent="暂停" VerticalAlignment="Center" />
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="早间" VerticalAlignment="Center"/>
+                    <TextBox x:Name="OdFirst" Width="82" MaxLength="5" Watermark="08:00" HorizontalContentAlignment="Center"/>
+                    <TextBlock Text="晚间" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                    <TextBox x:Name="OdSecond" Width="82" MaxLength="5" Watermark="18:00" HorizontalContentAlignment="Center"/>
+                    <Button x:Name="OdSave" Content="保存计划" Click="OnSaveDaily" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                  </StackPanel>
+                  <StackPanel x:Name="SlotBindings"/>
+                  <TextBlock Text="早晚配置自动保存，修改时间或开关请点「保存计划」。北京时间，24 小时制。关闭窗口后继续在菜单栏运行，退出应用会暂停定时。" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                  <TextBlock x:Name="OdMessage" IsVisible="False" FontSize="13" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <Border CornerRadius="10" Padding="18" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
-                  <CheckBox x:Name="OdCraftResin" Content="1. 合成浓缩树脂" IsChecked="True" />
-                  <CheckBox x:Name="OdAutoDomain" Content="2. 自动刷取今日秘境" IsChecked="True" />
-                  <CheckBox x:Name="OdClaimMail" Content="3. 领取每日委托奖励与派遣" IsChecked="True" />
-                  <CheckBox x:Name="OdSereniteaPot" Content="4. 尘歌壶领取宝钱与好感" IsChecked="True" />
-                  <CheckBox x:Name="OdBattlePass" Content="5. 领取纪行奖励" IsChecked="True" />
+                  <TextBlock x:Name="OdResult" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="OdHealth" FontSize="13" TextWrapping="Wrap"/>
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="OdCheck" Content="检查环境" Click="OnCheckDaily"/>
+                    <Button Content="运行记录" Click="OnOpenRuns"/>
+                    <Button Content="转入后台" Click="OnHideClient"/>
+                  </StackPanel>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -348,7 +324,7 @@
 
               <Border CornerRadius="8" Padding="16" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <StackPanel Spacing="10">
-                  <TextBlock Text="• F11 — 立即停止当前运行中的独立任务 / 地图追踪 / 一条龙" FontSize="13" />
+                  <TextBlock Text="• F11 — 立即停止独立任务或地图追踪。一条龙请使用「安全停止」" FontSize="13" />
                   <TextBlock Text="• 启动截屏后自动开启全局监听（需授予「辅助功能」权限）" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
               </Border>

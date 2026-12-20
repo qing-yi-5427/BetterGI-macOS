@@ -11,6 +11,10 @@ namespace BetterGenshinImpact.GameTask.AutoFight.Script;
 public class CombatScriptBag(List<CombatScript> combatScripts)
 {
     private List<CombatScript> CombatScripts { get; set; } = combatScripts;
+#if MACOS
+    /// <summary>一条龙策略只参与整队匹配，避免覆盖其他队伍的部分匹配结果。</summary>
+    internal CombatScript? DailyTeam { get; init; }
+#endif
 
     public CombatScriptBag(CombatScript combatScript) : this([combatScript])
     {
@@ -33,6 +37,10 @@ public class CombatScriptBag(List<CombatScript> combatScripts)
 
     internal (CombatScript Script, int MatchCount) SelectCombatScript(IReadOnlyCollection<string> avatarNames)
     {
+#if MACOS
+        if (DailyTeam is { } team && avatarNames.Count == 4 && team.AvatarNames.SetEquals(avatarNames))
+            return (team, avatarNames.Count);
+#endif
         CombatScript? bestScript = null;
         var bestMatchCount = 0;
 

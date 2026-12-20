@@ -20,6 +20,14 @@ public sealed class UiLogSink : ILogEventSink
     private const int MaxEntries = 600;
     private readonly ConcurrentQueue<LogEntryItem> _pending = new();
     private int _flushScheduled;
+    private volatile bool _ready;
+
+    /// <summary>等 Avalonia 建好主线程调度器再投递，避免后台初始化日志抢先创建调度器。</summary>
+    public void StartOnUiThread()
+    {
+        _ready = true;
+        FlushOnUiThread();
+    }
 
     public ObservableCollection<LogEntryItem> Entries { get; } = [];
 
@@ -58,7 +66,7 @@ public sealed class UiLogSink : ILogEventSink
             msg,
             brush));
 
-        if (System.Threading.Interlocked.Exchange(ref _flushScheduled, 1) == 0)
+        if (_ready && System.Threading.Interlocked.Exchange(ref _flushScheduled, 1) == 0)
         {
             Dispatcher.UIThread.Post(FlushOnUiThread);
         }

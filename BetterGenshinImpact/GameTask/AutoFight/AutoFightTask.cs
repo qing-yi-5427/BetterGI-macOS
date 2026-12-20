@@ -794,9 +794,15 @@ public class AutoFightTask : ISoloTask<AutoFightParam, NoData>
         }
     }
 
-    static bool IsYellow(int r, int g, int b)
+    /// <summary>普通战斗和转向寻敌共用的编队进度条色值，须与起点的白色标记同时匹配。</summary>
+    internal static bool IsYellow(int r, int g, int b)
     {
-        //Logger.LogInformation($"IsYellow({r},{g},{b})");
+#if MACOS
+        // PlayCover 的宽色域截图会把黄条映射为 RGB(240,226,114)。限制红绿差和蓝色占比，排除暖白背景。
+        if (r is >= 225 and <= 255 && g is >= 210 and <= 245 && b is > 100 and <= 130 &&
+            r >= g && r - g <= 32 && g - b >= 95)
+            return true;
+#endif
         // 黄色范围：R高，G高，B低
         return (r >= 200 && r <= 255) &&
                (g >= 200 && g <= 255) &&

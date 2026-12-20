@@ -13,6 +13,8 @@ namespace BetterGenshinImpact.Mac.Platform;
 /// </summary>
 public sealed class ScreenCaptureKitGameCapture : IGameCapture
 {
+    // 桌面独立任务与共享模板都使用 1080p 坐标系。
+    internal bool NormalizeContent { get; init; }
     private nint _nativeHandle;
     private uint _windowId;
     private volatile bool _isCapturing;
@@ -99,6 +101,23 @@ public sealed class ScreenCaptureKitGameCapture : IGameCapture
         RECT? captureRect = null;
         if (MacNative.bgi_mac_get_window_info(_windowId, out var info) != 0)
         {
+            if (NormalizeContent)
+            {
+                if (!MacGameWindow.StandardContent(info) ||
+                    Math.Abs(info.Width * info.BackingScale - actualW) > 1 ||
+                    Math.Abs((info.Height - info.ContentOffsetY) * info.BackingScale - actualH) > 1)
+                {
+                    bgr.Dispose();
+                    throw new InvalidOperationException("窗口已变化，请重新连接原神");
+                }
+                if (actualW != 1920 || actualH != 1080)
+                {
+                    using var original = bgr;
+                    bgr = original.Resize(new Size(1920, 1080), 0, 0,
+                        actualW > 1920 ? InterpolationFlags.Area : InterpolationFlags.Cubic);
+                }
+                return new GameCaptureFrame(bgr, new RECT(0, 0, 1920, 1080));
+            }
             double scale = info.BackingScale > 0 ? info.BackingScale : 1.0;
             int left = (int)Math.Round(info.X * scale);
             int top = (int)Math.Round((info.Y + info.ContentOffsetY) * scale);

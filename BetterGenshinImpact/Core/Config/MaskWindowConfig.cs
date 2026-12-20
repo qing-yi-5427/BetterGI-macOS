@@ -19,7 +19,6 @@ public partial class MaskWindowConfig : ObservableObject
     public const string DefaultLogTextColor = "LightGray";
     public const string DefaultStatusDisabledTextColor = "LightGray";
     public const string DefaultStatusEnabledTextColor = "LightGreen";
-    public const string DefaultMetricsTextColor = "LightGray";
     public const string DefaultDirectionTextColor = "White";
     public const string DefaultShadowColor = "#FF000000";
     public const string DefaultStatusShadowColor = "LightGray";
@@ -32,23 +31,6 @@ public partial class MaskWindowConfig : ObservableObject
     public const int MaxCrosshairSize = 1000;
     public const int MinCrosshairGap = 0;
     public const int MaxCrosshairGap = 1000;
-
-    // 指标栏布局和遮罩里其它元素一样按 1920x1080 折算比例保存，默认放在状态栏/日志上方以避开游戏底部 UI。
-    public const double DefaultMetricsLeftRatio = 20.0 / 1920;
-    public const double DefaultMetricsTopRatio = 744.0 / 1080;
-    public const double DefaultMetricsWidthRatio = 477.0 / 1920;
-    public const double DefaultMetricsHeightRatio = 58.0 / 1080;
-
-    // 这些是开发评审过程中曾下发过的默认布局；用户没有手动调整时迁移到最新默认值，避免旧默认继续挡住游戏 UI。
-    private static readonly (double Left, double Top, double Width, double Height)[] LegacyMetricsLayouts =
-    [
-        (4.0 / 1920, 4.0 / 1080, 720.0 / 1920, 42.0 / 1080),
-        (600.0 / 1920, 16.0 / 1080, 720.0 / 1920, 42.0 / 1080),
-        (20.0 / 1920, 724.0 / 1080, 760.0 / 1920, 58.0 / 1080),
-        (20.0 / 1920, 724.0 / 1080, 760.0 / 1920, 42.0 / 1080),
-        (20.0 / 1920, 760.0 / 1080, 477.0 / 1920, 42.0 / 1080),
-        (20.0 / 1920, 760.0 / 1080, 477.0 / 1920, 58.0 / 1080)
-    ];
 
     /// <summary>
     ///     方位提示是否启用
@@ -205,13 +187,6 @@ public partial class MaskWindowConfig : ObservableObject
     [ObservableProperty]
     private double _logFontScale = 1.0;
 
-    /// <summary>
-    /// 指标栏缩放率 (0.5-3.0)，叠加到指标栏的基础字号和布局尺寸上。
-    /// 独立于遮罩 UI 缩放率。
-    /// </summary>
-    [ObservableProperty]
-    private double _metricsFontScale = 1.0;
-
     /// <summary>遮罩日志缩放率允许的最小值。</summary>
     public const double MinLogFontScale = 0.5;
 
@@ -254,6 +229,22 @@ public partial class MaskWindowConfig : ObservableObject
     }
 
     /// <summary>
+    /// 纯函数：计算按 1080p 基础尺寸排版的遮罩元素整体缩放倍数，只适配游戏分辨率并抵消 WPF 的 DPI 缩放，不叠加用户缩放率。
+    /// 禁用缩放时返回 1，由 WPF 自身的 DPI 缩放处理。
+    /// </summary>
+    public static double ComputeEffectiveScale(double scaleTo1080pRatio, double displayDpiScale, bool scalingEnabled)
+    {
+        if (!scalingEnabled)
+        {
+            return 1.0;
+        }
+
+        var resolutionScale = double.IsFinite(scaleTo1080pRatio) ? Math.Max(scaleTo1080pRatio, 0.1) : 1.0;
+        var dpiScale = double.IsFinite(displayDpiScale) ? Math.Max(displayDpiScale, 0.1) : 1.0;
+        return resolutionScale / dpiScale;
+    }
+
+    /// <summary>
     /// 缩放率变更钩子：仅当传入值越界时回写夹取后的值（防 setter 递归）。
     /// </summary>
     partial void OnLogFontScaleChanged(double value)
@@ -262,18 +253,6 @@ public partial class MaskWindowConfig : ObservableObject
         if (value != clamped)
         {
             LogFontScale = clamped;
-        }
-    }
-
-    /// <summary>
-    /// 指标栏缩放率变更钩子：仅当传入值越界时回写夹取后的值（防 setter 递归）。
-    /// </summary>
-    partial void OnMetricsFontScaleChanged(double value)
-    {
-        var clamped = ComputeClampedScale(value);
-        if (value != clamped)
-        {
-            MetricsFontScale = clamped;
         }
     }
 
@@ -342,45 +321,6 @@ public partial class MaskWindowConfig : ObservableObject
 
     [ObservableProperty]
     private double _statusShadowBlurRadius = 4;
-
-    [ObservableProperty]
-    private string _metricsPanelBackgroundColor = DefaultTransparentColor;
-
-    [ObservableProperty]
-    private string _metricsPanelBorderColor = DefaultTransparentColor;
-
-    [ObservableProperty]
-    private double _metricsPanelBorderThickness = 0;
-
-    [ObservableProperty]
-    private string _metricsTextColor = DefaultMetricsTextColor;
-
-    [ObservableProperty]
-    private string _metricsFontFamily = DefaultOverlayMonoFontFamily;
-
-    [ObservableProperty]
-    private double _metricsFontSize = 12;
-
-    [ObservableProperty]
-    private double _metricsLineHeight = 15;
-
-    [ObservableProperty]
-    private double _metricsItemWidth = 116;
-
-    [ObservableProperty]
-    private double _metricsNameColumnWidth = 68;
-
-    [ObservableProperty]
-    private bool _metricsShadowEnabled = true;
-
-    [ObservableProperty]
-    private string _metricsShadowColor = DefaultShadowColor;
-
-    [ObservableProperty]
-    private double _metricsShadowOpacity = 0.4;
-
-    [ObservableProperty]
-    private double _metricsShadowBlurRadius = 4;
 
     [ObservableProperty]
     private string _directionTextColor = DefaultDirectionTextColor;
@@ -457,32 +397,114 @@ public partial class MaskWindowConfig : ObservableObject
     [ObservableProperty]
     private double _statusListHeightRatio = 24.0 / 1080;
 
-    [ObservableProperty]
-    private double _metricsLeftRatio = DefaultMetricsLeftRatio;
+    #region 剧情简介
 
-    [ObservableProperty]
-    private double _metricsTopRatio = DefaultMetricsTopRatio;
+    // 剧情简介样式默认值，颜色使用 WPF 的 #AARRGGBB 格式
+    public const string DefaultSynopsisTextColor = "#FFE6F0FF";
+    public const string DefaultSynopsisBackgroundColor = "#D9161B26";
+    public const string DefaultSynopsisAccentColor = "#FFE0C38C";
+    public const double DefaultSynopsisFontSize = 26;
+    public const double MinSynopsisFontSize = 10;
+    public const double MaxSynopsisFontSize = 72;
 
-    [ObservableProperty]
-    private double _metricsWidthRatio = DefaultMetricsWidthRatio;
+    // 剧情简介展示区域按 1920x1080 折算比例保存，面板在区域内按内容收缩，超出区域高度的正文以省略号截断
+    public const double DefaultSynopsisLeftRatio = 420.0 / 1920;
+    public const double DefaultSynopsisTopRatio = 40.0 / 1080;
+    public const double DefaultSynopsisWidthRatio = 1080.0 / 1920;
+    public const double DefaultSynopsisHeightRatio = 360.0 / 1080;
 
+    /// <summary>
+    ///     剧情简介正文颜色
+    /// </summary>
     [ObservableProperty]
-    private double _metricsHeightRatio = DefaultMetricsHeightRatio;
+    private string _synopsisTextColor = DefaultSynopsisTextColor;
 
-    public void ResetOverlayMetricsLayout()
+    /// <summary>
+    ///     剧情简介底板颜色（含透明度）
+    /// </summary>
+    [ObservableProperty]
+    private string _synopsisBackgroundColor = DefaultSynopsisBackgroundColor;
+
+    /// <summary>
+    ///     剧情简介强调色：标题、边框和关键词
+    /// </summary>
+    [ObservableProperty]
+    private string _synopsisAccentColor = DefaultSynopsisAccentColor;
+
+    /// <summary>
+    ///     剧情简介基础字号，按遮罩字体缩放规则换算为实际字号
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisFontSize = DefaultSynopsisFontSize;
+
+    /// <summary>
+    ///     剧情简介缩放率 (0.5-3.0)，启用遮罩字体缩放后叠加到剧情简介字号上
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisFontScale = 1.0;
+
+    /// <summary>
+    ///     剧情简介展示区域左上角横坐标（相对遮罩宽度的比例）
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisLeftRatio = DefaultSynopsisLeftRatio;
+
+    /// <summary>
+    ///     剧情简介展示区域左上角纵坐标（相对遮罩高度的比例）
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisTopRatio = DefaultSynopsisTopRatio;
+
+    /// <summary>
+    ///     剧情简介展示区域最大宽度（相对遮罩宽度的比例）
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisWidthRatio = DefaultSynopsisWidthRatio;
+
+    /// <summary>
+    ///     剧情简介展示区域最大高度（相对遮罩高度的比例）
+    /// </summary>
+    [ObservableProperty]
+    private double _synopsisHeightRatio = DefaultSynopsisHeightRatio;
+
+    partial void OnSynopsisFontSizeChanged(double value)
     {
-        MetricsLeftRatio = DefaultMetricsLeftRatio;
-        MetricsTopRatio = DefaultMetricsTopRatio;
-        MetricsWidthRatio = DefaultMetricsWidthRatio;
-        MetricsHeightRatio = DefaultMetricsHeightRatio;
+        var clamped = double.IsFinite(value)
+            ? Math.Clamp(value, MinSynopsisFontSize, MaxSynopsisFontSize)
+            : DefaultSynopsisFontSize;
+        if (value != clamped)
+        {
+            SynopsisFontSize = clamped;
+        }
     }
+
+    partial void OnSynopsisFontScaleChanged(double value)
+    {
+        var clamped = ComputeClampedScale(value);
+        if (value != clamped)
+        {
+            SynopsisFontScale = clamped;
+        }
+    }
+
+    /// <summary>
+    ///     恢复剧情简介展示区域的默认位置与大小
+    /// </summary>
+    public void ResetSynopsisLayout()
+    {
+        SynopsisLeftRatio = DefaultSynopsisLeftRatio;
+        SynopsisTopRatio = DefaultSynopsisTopRatio;
+        SynopsisWidthRatio = DefaultSynopsisWidthRatio;
+        SynopsisHeightRatio = DefaultSynopsisHeightRatio;
+    }
+
+    #endregion
 
     public void ResetOverlayStyle()
     {
         TextOpacity = 1.0;
-        OverlayScalingEnabled = true;
+        OverlayScalingEnabled = false;
         LogFontScale = 1.0;
-        MetricsFontScale = 1.0;
         OverlayWindowBackgroundColor = DefaultOverlayWindowBackgroundColor;
         WineOverlayBackgroundColor = DefaultWineOverlayBackgroundColor;
 
@@ -508,20 +530,6 @@ public partial class MaskWindowConfig : ObservableObject
         StatusShadowOpacity = 0.4;
         StatusShadowBlurRadius = 4;
 
-        MetricsPanelBackgroundColor = DefaultTransparentColor;
-        MetricsPanelBorderColor = DefaultTransparentColor;
-        MetricsPanelBorderThickness = 0;
-        MetricsTextColor = DefaultMetricsTextColor;
-        MetricsFontFamily = DefaultOverlayMonoFontFamily;
-        MetricsFontSize = 12;
-        MetricsLineHeight = 15;
-        MetricsItemWidth = 116;
-        MetricsNameColumnWidth = 68;
-        MetricsShadowEnabled = true;
-        MetricsShadowColor = DefaultShadowColor;
-        MetricsShadowOpacity = 0.4;
-        MetricsShadowBlurRadius = 4;
-
         DirectionTextColor = DefaultDirectionTextColor;
         DirectionFontSize = 34;
         DirectionShadowEnabled = true;
@@ -536,23 +544,12 @@ public partial class MaskWindowConfig : ObservableObject
         RecognitionLineStrokeThickness = 2;
         RecognitionTextColor = DefaultRecognitionTextColor;
         RecognitionTextFontSize = 36;
-    }
 
-    public void MigrateLegacyOverlayMetricsLayout()
-    {
-        if (LegacyMetricsLayouts.Any(layout =>
-                IsSameRatio(MetricsLeftRatio, layout.Left)
-                && IsSameRatio(MetricsTopRatio, layout.Top)
-                && IsSameRatio(MetricsWidthRatio, layout.Width)
-                && IsSameRatio(MetricsHeightRatio, layout.Height)))
-        {
-            ResetOverlayMetricsLayout();
-        }
-    }
-
-    private static bool IsSameRatio(double left, double right)
-    {
-        return Math.Abs(left - right) < 0.0000001;
+        SynopsisTextColor = DefaultSynopsisTextColor;
+        SynopsisBackgroundColor = DefaultSynopsisBackgroundColor;
+        SynopsisAccentColor = DefaultSynopsisAccentColor;
+        SynopsisFontSize = DefaultSynopsisFontSize;
+        SynopsisFontScale = 1.0;
     }
 
     public void EnsureOverlayMetricItems()
@@ -560,15 +557,7 @@ public partial class MaskWindowConfig : ObservableObject
         // 旧配置可能缺少新指标或残留废弃指标，这里统一补默认项并移除非法 key，避免 UI 渲染任意字符串。
         OverlayMetricItems ??= [];
 
-        // TriggerInterval 第一版展示的是配置值，现已替换为 PeakProcessingCost；保留用户原来的勾选状态。
-        const string legacyTriggerIntervalKey = "TriggerInterval";
-        var peakProcessingCostKey = OverlayMetricItem.PeakProcessingCost.ToString();
-        if (OverlayMetricItems.TryGetValue(legacyTriggerIntervalKey, out var legacyEnabled)
-            && !OverlayMetricItems.ContainsKey(peakProcessingCostKey))
-        {
-            OverlayMetricItems[peakProcessingCostKey] = legacyEnabled;
-        }
-
+        // 已废弃的 TriggerInterval、PeakProcessingCost、TriggerCost 不做迁移，由下方的非法 key 清理移除。
         foreach (var item in OverlayMetricItemDefaults.AllItems)
         {
             var key = item.ToString();

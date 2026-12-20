@@ -132,17 +132,32 @@ public class GeniusInvokationControl
         }
     }
 
+#if MACOS
+    /// <summary>同时核对起手提示和专用确认按钮，避免点击普通弹窗。</summary>
+    internal bool IsOpeningHand()
+    {
+        using var ra = CaptureGameRectArea();
+        using var confirm = ra.Find(GetRecognitionObject("ConfirmButton", ra));
+        return !confirm.IsEmpty() && BetterGenshinImpact.Mac.Services.MacSoloScene.HasOpeningHand(ra.SrcMat);
+    }
+#endif
+
     public void CommonDuelPrepare()
     {
         // 1. 选择初始手牌
         Sleep(1000);
         _logger.LogInformation("开始选择初始手牌");
+#if MACOS
+        if (!IsOpeningHand() || !ClickConfirm())
+            throw new InvalidOperationException("七圣召唤起始手牌已变化，已停止确认。");
+#else
         while (!ClickConfirm())
         {
             // 循环等待选择卡牌画面
             Sleep(1000);
         }
 
+#endif
         _logger.LogInformation("点击确认");
 
         // 2. 选择出战角色
@@ -645,15 +660,45 @@ public class GeniusInvokationControl
 
         var (startX, spacing) = table[currentCardCount];
 
+#if !MACOS
         // 先点中间位置，确保牌是展开状态
         ClickExtension.Click(rect.X + rect.Width / 2d, rect.Y + rect.Height - 50);
         Sleep(1500);
+#endif
 
         // 从左往右尝试
         for (int idx = 0; idx < currentCardCount; idx++)
         {
+#if MACOS
+            // 触屏模式下调和、复位都会收起手牌。确认展开后才能使用展开牌列的坐标。
+            if (!OpenPlayCoverHand()) return false;
+#endif
             var x = rect.X + startX * info.AssetScale + idx * spacing * info.AssetScale;
 
+#if MACOS
+            // 单独点击选牌可能直接打出支援牌。按住并沿手牌栏拖向骰区，再向上移动。
+            ClickExtension.Move(x, startY);
+            Sleep(160);
+            m.LeftButtonDown();
+            try
+            {
+                Sleep(95);
+                for (var step = 1; step <= 16; step++)
+                {
+                    var dx = Math.Min(1d, step / 11d);
+                    var dy = Math.Max(0d, (step - 7d) / 9d);
+                    ClickExtension.Move(x + (endX - x) * dx, startY + (endY - startY) * dy);
+                    // 绝对定位只产生 MouseMoved，补发按住左键的 MouseDragged。
+                    m.MoveMouseBy(1, -1);
+                    Thread.Sleep(15);
+                }
+                Sleep(150);
+            }
+            finally
+            {
+                m.LeftButtonUp();
+            }
+#else
             ClickExtension.Click(x, startY);
             Sleep(500);
 
@@ -662,13 +707,23 @@ public class GeniusInvokationControl
             m = ClickExtension.Move(endX, endY);
             Sleep(100);
             m.LeftButtonUp();
+#endif
 
             // 等待动画并确认
+#if MACOS
+            Sleep(480);
+            for (int poll = 0; poll < 7; poll++)
+            {
+                Sleep(160);
+                if (ActionPhaseElementalTuningConfirm()) return true;
+            }
+#else
             Sleep(1200);
             if (ActionPhaseElementalTuningConfirm())
             {
                 return true;
             }
+#endif
 
             _logger.LogWarning("烧牌位置尝试失败，手牌数:{Count}，位置索引:{Idx}", currentCardCount, idx);
             ClickGameWindowCenter(); // 复位
@@ -678,12 +733,47 @@ public class GeniusInvokationControl
         return false;
     }
 
+#if MACOS
+    /// <summary>等待上次调和收牌动画结束。若触摸被吞掉，重新展开一次。</summary>
+    private bool OpenPlayCoverHand()
+    {
+        var rect = _runtime.SystemInfo.CaptureAreaRect;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            // 避开收拢牌列中线与牌缝，第二次尝试换到另一侧。
+            var offset = attempt == 0 ? 62 : -54;
+            var mouse = ClickExtension.Move(rect.X + rect.Width / 2d + offset * _runtime.SystemInfo.AssetScale,
+                rect.Y + rect.Height - 82 * _runtime.SystemInfo.AssetScale);
+            Sleep(380);
+            mouse.LeftButtonDown();
+            try { Sleep(155); }
+            finally { mouse.LeftButtonUp(); }
+            // 动画结束时间受帧率影响。连续确认两帧，避免仅取到点击之前的画面。
+            Sleep(420);
+            int opened = 0;
+            for (var i = 0; i < 8; i++)
+            {
+                Sleep(135);
+                using var frame = CaptureGameRectArea();
+                var expanded = BetterGenshinImpact.Mac.Services.MacSoloScene.HasExpandedHand(frame.CacheGreyMat)
+                    && !BetterGenshinImpact.Mac.Services.MacSoloScene.FoldedCardCount(frame.SrcMat).HasValue;
+                opened = expanded ? opened + 1 : 0;
+                if (opened >= 2) return true;
+            }
+            _logger.LogWarning("未确认手牌展开，复位 {Attempt}/2", attempt + 1);
+            ClickGameWindowCenter();
+            Sleep(800);
+        }
+        return false;
+    }
+#endif
+
     /// <summary>
     ///  烧牌确认（元素调和按钮）
     /// </summary>
     public bool ActionPhaseElementalTuningConfirm()
     {
-        var ra = CaptureGameRectArea();
+        using var ra = CaptureGameRectArea();
         // Cv2.ImWrite("log\\" + DateTime.Now.ToString("yyyy-MM-dd HH：mm：ss：ffff") + ".png", ra.SrcMat);
         var foundRectArea = ra.Find(GetRecognitionObject("ElementalTuningConfirmButton", ra));
         if (!foundRectArea.IsEmpty())
@@ -794,6 +884,17 @@ public class GeniusInvokationControl
                                           diceStatus[elementalType.ToLowerString()];
         if (needSpecifyElementDiceCount > 0)
         {
+#if MACOS
+            using (var hand = CaptureGameRectArea())
+            {
+                var visible = BetterGenshinImpact.Mac.Services.MacSoloScene.FoldedCardCount(hand.SrcMat);
+                if (visible.HasValue && visible.Value != duel.CurrentCardCount)
+                {
+                    _logger.LogInformation("根据手牌边框校正数量 {Old} → {Count}", duel.CurrentCardCount, visible.Value);
+                    duel.CurrentCardCount = visible.Value;
+                }
+            }
+#endif
             if (duel.CurrentCardCount < needSpecifyElementDiceCount)
             {
                 _logger.LogInformation("当前手牌数{Current}小于需要烧牌数量{Expect}，无法释放技能", duel.CurrentCardCount,
@@ -816,7 +917,28 @@ public class GeniusInvokationControl
                     return false;
                 }
 
+#if MACOS
+                // 确认按钮消失后骰子尚在变色，必须等总数和目标元素同步，才能继续消耗手牌。
+                Sleep(2300);
+                var verified = false;
+                for (var poll = 0; poll < 5; ++poll)
+                {
+                    Sleep(350);
+                    var after = ActionPhaseDice();
+                    if (after.Values.Sum() != duel.CurrentDiceCount ||
+                        after[elementalType.ToLowerString()] <= diceStatus[elementalType.ToLowerString()]) continue;
+                    diceStatus = after;
+                    verified = true;
+                    break;
+                }
+                if (!verified)
+                {
+                    _logger.LogWarning("未核实调和后的元素骰子，停止本次技能，避免重复消耗手牌");
+                    return false;
+                }
+#else
                 Sleep(1000); // 烧牌动画
+#endif
                 ClickGameWindowCenter(); // 复位
                 Sleep(500);
                 duel.CurrentCardCount--;

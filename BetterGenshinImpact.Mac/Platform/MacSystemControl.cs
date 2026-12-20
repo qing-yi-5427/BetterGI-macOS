@@ -151,7 +151,10 @@ public class SystemControl
         return User32.GetWindowRect(hWnd, out var rect) ? rect : RECT.Empty;
     }
 
-    public static RECT GetGameScreenRect(nint hWnd) => GetCaptureRect(hWnd);
+    /// <summary>游戏任务判定分辨率时使用与归一化窗口捕获相同的内容区域。</summary>
+    public static RECT GetGameScreenRect(nint hWnd) =>
+        MacNative.bgi_mac_get_window_info((uint)hWnd, out var info) != 0 && MacGameWindow.StandardContent(info)
+            ? new RECT(0, 0, 1920, 1080) : GetCaptureRect(hWnd);
 
     public static Process? GetProcessByHandle(nint hWnd)
     {

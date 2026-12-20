@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Avalonia;
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.GameTask.Runtime;
 using BetterGenshinImpact.Mac.Platform;
@@ -16,9 +17,27 @@ namespace BetterGenshinImpact.Mac;
 
 public static class Program
 {
+    [System.Runtime.InteropServices.DllImport("libSystem.B.dylib", EntryPoint = "_exit")]
+    private static extern void ExitAfterCleanup(int status);
+
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
+        var result = RunClient(args);
+        // 当前依赖组合在 Darwin 的 __cxa_finalize_ranges 阶段会触发 SIGABRT。
+        // 仅在应用正常退出、托盘和运行环境释放、日志落盘及实例锁归还后绕过原生退出钩子。
+        if (result == 0 && OperatingSystem.IsMacOS()) ExitAfterCleanup(0);
+        return result;
+    }
+
+    /// <summary>运行桌面应用。异常和非零退出码继续交由运行时报告。</summary>
+    private static int RunClient(string[] args)
+    {
+        // 即使从多个入口同时打开，也只允许一个客户端持有定时计划。
+        Directory.CreateDirectory(DailyClient.Root);
+        using var instance = TryOwnClient();
+        if (instance == null) return 0;
+
         // Ensure working directory is the app bundle/output directory so BetterGI relative Asset/User paths resolve.
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
 
@@ -53,6 +72,10 @@ public static class Program
             services.AddSingleton<IConfigService>(configService);
             services.AddSingleton(configService);
             services.AddSingleton(allConfig);
+            // 主仓月卡、日切和秘境开放判断共用同一服务器时钟。
+            var serverClock = new ServerTimeProvider(TimeProvider.System, allConfig);
+            services.AddSingleton<IServerTimeProvider>(serverClock);
+            ServerTimeHelper.Initialize(serverClock);
             services.AddSingleton(BetterGenshinImpact.Service.Instance.InstanceBootstrap.Current);
             services.AddSingleton(BetterGenshinImpact.Service.OverlayMetricsService.Instance);
             services.AddSingleton(BetterGenshinImpact.Service.WindowsNotificationSuppressionService.Instance);
@@ -94,7 +117,9 @@ public static class Program
             services.AddSingleton<MacHotkeyService>();
             services.AddSingleton<MacEngineService>();
 
-            App.ServiceProvider = services.BuildServiceProvider();
+            // 正常退出时先释放运行环境和推理会话，再结束日志服务。
+            using var provider = services.BuildServiceProvider();
+            App.ServiceProvider = provider;
 
             var logger = App.GetLogger<MacEngineService>();
             logger.LogInformation("BetterGI for macOS (PlayCover Edition) 启动中...");
@@ -105,7 +130,8 @@ public static class Program
             _ = BetterGenshinImpact.Core.Recognition.OCR.OcrFactory.Paddle;
             logger.LogInformation("ONNX 推理运行时与 PP-OCRv6 初始化完成（Apple Silicon CPU）。");
 
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            MacStartupDisplay.Prepare();
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)
         {
@@ -116,6 +142,13 @@ public static class Program
         {
             Log.CloseAndFlush();
         }
+    }
+
+    /// <summary>进程结束时由系统释放文件锁，重启无需清理标记。</summary>
+    private static FileStream? TryOwnClient()
+    {
+        try { return File.Open(Path.Combine(DailyClient.Root, "client.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { return null; }
     }
 
     public static AppBuilder BuildAvaloniaApp()

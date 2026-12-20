@@ -108,11 +108,6 @@ namespace BetterGenshinImpact.GameTask.Runtime.WebPage
     }
 }
 
-namespace BetterGenshinImpact.GameTask.AutoMusicGame
-{
-    public class AutoMusicGameConfig { public bool Enabled { get; set; } }
-}
-
 namespace BetterGenshinImpact.GameTask.SkillCd
 {
     public static class SkillCdOverlayRenderer
@@ -278,6 +273,12 @@ namespace BetterGenshinImpact.GameTask.AutoSkip
         public static void SetTheme(object? obj = null) { }
         public static void ApplyTextStyle(object? a = null, object? b = null) { }
         public static void ApplyBorderStyle(object? a = null, object? b = null) { }
+        /// <summary>使用当前平台的颜色解析器处理主仓的遮罩样式。</summary>
+        public static System.Windows.Media.Color ParseColorOrDefault(string? value, System.Windows.Media.Color fallback)
+        {
+            if (!Avalonia.Media.Color.TryParse(value, out var color)) return fallback;
+            return System.Windows.Media.Color.FromArgb(color.A, color.R, color.G, color.B);
+        }
         public static System.Windows.Media.Color? ParseRgbaHexColor(string? hex) => null;
     }
 }
@@ -406,23 +407,40 @@ namespace BetterGenshinImpact.ViewModel.Windows
     public sealed class ESkillClassifyViewModel : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler? PropertyChanged;
-        public static ESkillClassifyViewModel? Instance => null;
-        public ESkillClassifyResult? Result { get; set; }
+        /// <summary>技能识别与连招任务共同使用的状态，生命周期与客户端一致。</summary>
+        public static ESkillClassifyViewModel Instance { get; } = new();
+        private ESkillClassifyResult? _result;
+        public ESkillClassifyResult? Result
+        {
+            get => _result;
+            set
+            {
+                if (ReferenceEquals(value, _result)) return;
+                _result = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Result)));
+            }
+        }
         public static void AddSample(object? a = null, object? b = null, object? c = null) { }
         public void Add(object? a = null) { }
         public void Update(object? a = null) { }
-        public void Clear() { }
+        public void Clear() => Result = null;
     }
 
     public sealed class AutoComboTreeViewModel
     {
-        public static AutoComboTreeViewModel? Instance => null;
+        /// <summary>构建和运行共享同一个预览。主仓即使没有悬浮窗也会直接访问该实例。</summary>
+        public static AutoComboTreeViewModel Instance { get; } = new();
         public string? LatestTreeAscii { get; set; }
         public string? LatestFallbackTreeAscii { get; set; }
         public void Update(object? a = null) { }
         public void SetTree(object? a = null) { }
         public void Refresh(object? a = null) { }
-        public void Clear() { }
+        /// <summary>清空上一轮的主树及兜底树，避免误用之前的预览。</summary>
+        public void Clear()
+        {
+            LatestTreeAscii = null;
+            LatestFallbackTreeAscii = null;
+        }
     }
 }
 

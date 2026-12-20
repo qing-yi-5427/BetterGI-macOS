@@ -1,4 +1,4 @@
-﻿using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Input;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
@@ -96,11 +96,15 @@ public class AutoMusicGameTask : ISoloTask<AutoMusicGameParam, NoData>
     {
         _taskParam = param;
         Init(_runtime);
+#if MACOS
+        return await PlayCoverMusic.Play(_runtime, _config.AutoMusicGameConfig.UseClassicColors, ct);
+#else
         await StartWithOutInit(ct);
 
         // 演奏循环只会因取消结束，取消时向上抛出
         ct.ThrowIfCancellationRequested();
         return SoloTaskResult.Unverified("结束自动演奏");
+#endif
     }
 
     /// <summary>
@@ -119,7 +123,9 @@ public class AutoMusicGameTask : ISoloTask<AutoMusicGameParam, NoData>
             // 计算按键位置
             using var gameCaptureRegion = _runtime.CaptureToRectArea();
 
+#if !MACOS
             if (_config.AutoMusicGameConfig.UseCapturePipeline)
+#endif
             {
                 // 截图管线模式：单采集循环驱动全部键位（替代每键独立 GDI 轮询）
                 // 注意：CaptureToRectArea 返回的 SrcMat 在采集宽度大于 1920 时已归一化为 1920x1080，
@@ -133,6 +139,7 @@ public class AutoMusicGameTask : ISoloTask<AutoMusicGameParam, NoData>
 
                 taskList.Add(Task.Run(() => DoWhitePressPipeline(ct, keys), ct));
             }
+#if !MACOS
             else
             {
                 foreach (var keyValuePair in _keyX)
@@ -143,6 +150,7 @@ public class AutoMusicGameTask : ISoloTask<AutoMusicGameParam, NoData>
                 }
             }
 
+#endif
             await Task.WhenAll(taskList);
         }
         finally
@@ -152,6 +160,7 @@ public class AutoMusicGameTask : ISoloTask<AutoMusicGameParam, NoData>
         }
     }
 
+#if !MACOS
     private async Task DoWhitePressWin32(CancellationToken ct, User32.VK key, Point point)
     {
         while (!ct.IsCancellationRequested)
@@ -186,6 +195,7 @@ public class AutoMusicGameTask : ISoloTask<AutoMusicGameParam, NoData>
         }
     }
 
+#endif
     /// <summary>
     ///     截图管线模式：单采集循环驱动全部键位。
     ///     一个线程按固定节奏截图一次，内联检查所有键位的 B 通道并维护
@@ -341,6 +351,7 @@ public class AutoMusicGameTask : ISoloTask<AutoMusicGameParam, NoData>
     //     }
     // }
 
+#if !MACOS
     private COLORREF GetPixel(int x, int y)
     {
         var hdc = User32.GetDC(_hWnd);
@@ -350,6 +361,7 @@ public class AutoMusicGameTask : ISoloTask<AutoMusicGameParam, NoData>
     }
 
 
+#endif
     private void KeyUp(User32.VK key)
     {
         InputHub.Foreground.Keyboard.KeyUp(key);
@@ -377,7 +389,11 @@ public class AutoMusicGameTask : ISoloTask<AutoMusicGameParam, NoData>
     {
         AssertUtils.CheckGameResolution(runtime, "自动音游");
 
+#if MACOS
+        Logger.LogInformation("千音雅集：请使用垂直六键 A S D J K L，界面样式需和任务设置一致。");
+#else
         Logger.LogInformation("{Name}：回到游戏主界面时记得关闭自动音游任务！", "千音雅集");
         Logger.LogWarning("{Name}：默认的样式“轻漾涟漪”是{No}的！需要手动完成几首曲目获得{Money}千音币后兑换并使用胡桃样式“{Hutao}”！", "千音雅集", "不可用", 600, "疏影引蝶映梅红");
+#endif
     }
 }

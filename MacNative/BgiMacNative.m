@@ -129,6 +129,14 @@ static void fill_window_info(NSDictionary *dict, BgiMacWindowInfo *outInfo) {
 
     NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:outInfo->pid];
     if (app && app.bundleIdentifier) {
+        // Keep the game process name consistent with bgi_mac_get_frontmost_process_name.
+        if ([app.bundleIdentifier isEqualToString:@"com.miHoYo.Yuanshen"] ||
+            [app.bundleIdentifier isEqualToString:@"com.miHoYo.GenshinImpact"]) {
+            NSString *executable = app.executableURL.lastPathComponent;
+            if (executable.length > 0) {
+                strlcpy(outInfo->ownerName, executable.UTF8String, sizeof(outInfo->ownerName));
+            }
+        }
         strncpy(outInfo->bundleId, app.bundleIdentifier.UTF8String, sizeof(outInfo->bundleId) - 1);
     }
 }
@@ -629,6 +637,33 @@ void bgi_mac_capture_destroy(void *handle) {
 
 #pragma mark - CGEvent Input Injection (Keyboard + Mouse + Relative Camera Delta)
 
+// 只向本次连接的原神进程投递事件。切换前台程序时仅允许向原进程释放按键。
+#include <stdatomic.h>
+static _Atomic(uint32_t) g_inputWindow = 0;
+void bgi_mac_bind_input_window(uint32_t windowId) {
+    atomic_store(&g_inputWindow,windowId);
+}
+
+static void bgi_post_game(CGEventRef event) {
+    @autoreleasepool {
+        const uint32_t wid = atomic_load(&g_inputWindow);
+        BgiMacWindowInfo w;
+        if (!wid || !bgi_mac_get_window_info(wid, &w) || w.pid <= 0 ||
+            (strcmp(w.bundleId, "com.miHoYo.Yuanshen") && strcmp(w.bundleId, "com.miHoYo.GenshinImpact"))) return;
+        CGEventType type = CGEventGetType(event);
+        BOOL release = type == kCGEventKeyUp || type == kCGEventLeftMouseUp ||
+            type == kCGEventRightMouseUp || type == kCGEventOtherMouseUp ||
+            (type == kCGEventFlagsChanged && !CGEventGetFlags(event));
+        if (!release && (!w.isOnScreen || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != w.pid)) return;
+        if (!release && type != kCGEventKeyDown && type != kCGEventFlagsChanged) {
+            CGPoint pt = CGEventGetLocation(event);
+            if (pt.x < w.x || pt.x >= w.x+w.width || pt.y < w.y+w.contentOffsetY || pt.y >= w.y+w.height) return;
+            if (type == kCGEventMouseMoved && CGWarpMouseCursorPosition(pt) != kCGErrorSuccess) return;
+        }
+        CGEventPostToPid(w.pid,event);
+    }
+}
+
 static uint64_t g_activeModifierFlags = 0;
 
 static uint64_t modifier_flag_for_keycode(uint16_t keyCode) {
@@ -671,7 +706,7 @@ void bgi_mac_key_event(uint16_t keyCode, int32_t isDown, uint64_t flags) {
         }
         uint64_t finalFlags = g_activeModifierFlags | flags;
         CGEventSetFlags(ev, (CGEventFlags)finalFlags);
-        CGEventPost(kCGHIDEventTap, ev);
+        bgi_post_game(ev);
         CFRelease(ev);
     }
     if (src) CFRelease(src);
@@ -693,7 +728,7 @@ void bgi_mac_mouse_move(double screenX, double screenY) {
         if (g_activeModifierFlags != 0) {
             CGEventSetFlags(ev, (CGEventFlags)g_activeModifierFlags);
         }
-        CGEventPost(kCGHIDEventTap, ev);
+        bgi_post_game(ev);
         CFRelease(ev);
     }
     if (src) CFRelease(src);
@@ -703,6 +738,15 @@ void bgi_mac_mouse_move_relative(int32_t dx, int32_t dy, int32_t leftButtonDown,
     double curX = 0, curY = 0;
     bgi_mac_get_mouse_position(&curX, &curY);
     CGPoint nextPt = CGPointMake(curX + dx, curY + dy);
+    // PlayCover consumes relative deltas, but the game also needs the pointer inside the content.
+    // Rebase only relative camera movement at an edge. Never clamp a click or drag.
+    if (!leftButtonDown && !rightButtonDown && (dx || dy)) {
+        BgiMacWindowInfo w;
+        if (!bgi_mac_get_window_info(atomic_load(&g_inputWindow), &w) || !w.isOnScreen) return;
+        double top=w.y+w.contentOffsetY, height=w.height-w.contentOffsetY;
+        if (nextPt.x<w.x+4 || nextPt.x>=w.x+w.width-4) nextPt.x=w.x+w.width/2;
+        if (nextPt.y<top+4 || nextPt.y>=top+height-4) nextPt.y=top+height/2;
+    }
 
     CGEventType evType = kCGEventMouseMoved;
     CGMouseButton btn = kCGMouseButtonLeft;
@@ -722,7 +766,7 @@ void bgi_mac_mouse_move_relative(int32_t dx, int32_t dy, int32_t leftButtonDown,
         if (g_activeModifierFlags != 0) {
             CGEventSetFlags(ev, (CGEventFlags)g_activeModifierFlags);
         }
-        CGEventPost(kCGHIDEventTap, ev);
+        bgi_post_game(ev);
         CFRelease(ev);
     }
     if (src) CFRelease(src);
@@ -762,7 +806,7 @@ void bgi_mac_mouse_button(double screenX, double screenY, int32_t button, int32_
         if (g_activeModifierFlags != 0) {
             CGEventSetFlags(ev, (CGEventFlags)g_activeModifierFlags);
         }
-        CGEventPost(kCGHIDEventTap, ev);
+        bgi_post_game(ev);
         CFRelease(ev);
     }
     if (src) CFRelease(src);
@@ -772,7 +816,7 @@ void bgi_mac_mouse_scroll(int32_t deltaY, int32_t deltaX) {
     CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
     CGEventRef ev = CGEventCreateScrollWheelEvent(src, kCGScrollEventUnitLine, 2, deltaY, deltaX);
     if (ev) {
-        CGEventPost(kCGHIDEventTap, ev);
+        bgi_post_game(ev);
         CFRelease(ev);
     }
     if (src) CFRelease(src);

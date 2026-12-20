@@ -75,6 +75,9 @@ public class AutoCookTask : ISoloTask<NoParam, NoData>
         _logger.LogInformation("自动烹饪任务启动");
         var lastUiCheckTime = DateTime.MinValue;
         var inCookUi = false;
+#if MACOS
+        var lastCookScreen = Environment.TickCount64;
+#endif
         int? peakColorCount = null;
         int? peakCandidate = null;
         var peakCandidateStableFrames = 0;
@@ -86,6 +89,11 @@ public class AutoCookTask : ISoloTask<NoParam, NoData>
             if (!inCookUi || (now - lastUiCheckTime).TotalMilliseconds >= UiCheckIntervalMs)
             {
                 var currentInCookUi = IsInCookUi(captureRegion);
+#if MACOS
+                if (currentInCookUi) lastCookScreen = Environment.TickCount64;
+                else if (Environment.TickCount64 - lastCookScreen > 4000)
+                    return SoloTaskResult.Failed(SoloTaskReasons.PageNotReached, "未找到手动烹饪界面，请先选择料理并点击制作。");
+#endif
                 if (currentInCookUi != inCookUi)
                 {
                     ResetPeakState(ref peakColorCount, ref peakCandidate, ref peakCandidateStableFrames);
@@ -114,6 +122,10 @@ public class AutoCookTask : ISoloTask<NoParam, NoData>
                     {
                         ResetPeakState(ref peakColorCount, ref peakCandidate, ref peakCandidateStableFrames);
                         _logger.LogInformation("自动烹饪：{Text}", "自动点击确认");
+#if MACOS
+                        await _runtime.Delay(780, ct);
+                        continue;
+#endif
                     }
                 }
             }
@@ -126,6 +138,10 @@ public class AutoCookTask : ISoloTask<NoParam, NoData>
                     if (currentColorCount <= peakColorCount.Value - triggerDropCount)
                     {
                         InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_SPACE);
+#if MACOS
+                        // 等待指针消失，避免把成功动画的色块消退当作下一次判定。
+                        await _runtime.Delay(620, ct);
+#endif
                         _logger.LogInformation("自动烹饪：{Text}", $"烹饪条像素数量较峰值下降超过{triggerDropCount}，按下空格。峰值:{peakColorCount.Value} 当前:{currentColorCount}");
                         ResetPeakState(ref peakColorCount, ref peakCandidate, ref peakCandidateStableFrames);
                     }
@@ -204,13 +220,25 @@ public class AutoCookTask : ISoloTask<NoParam, NoData>
         return cookIcon.IsExist();
     }
 
+#if MACOS
+    /// <summary>在烹饪条范围内检测完美色块，兼容 sRGB 与广色域屏幕。</summary>
+    internal static void CountPlayCoverBand(Mat rgb, Mat mask) =>
+        Cv2.InRange(rgb, new Scalar(232, 170, 38), new Scalar(255, 213, 106), mask);
+#endif
+
     private int CountTargetColor(ImageRegion captureRegion, Rect cookColorRect)
     {
         using var crop = captureRegion.DeriveCrop(cookColorRect);
         using var rgb = new Mat();
         using var mask = new Mat();
         Cv2.CvtColor(crop.SrcMat, rgb, ColorConversionCodes.BGR2RGB);
+#if MACOS
+        // ScreenCaptureKit 色彩转换后实测完美区为 RGB(245,194,90)。
+        // 保留原色，排除两侧浅黄色普通区和白色指针。
+        CountPlayCoverBand(rgb, mask);
+#else
         Cv2.InRange(rgb, TargetCookColor, TargetCookColor, mask);
+#endif
         return Cv2.CountNonZero(mask);
     }
 }

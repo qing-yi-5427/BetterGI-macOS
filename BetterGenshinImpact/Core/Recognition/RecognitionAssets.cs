@@ -90,7 +90,8 @@ public static class RecognitionAssets
             throw new FileNotFoundException($"未找到{taskName}的素材文件夹");
         }
 
-        var filePath = Path.Combine(assetsFolder, assetName);
+        // Recognition.json 的嵌套模板沿用 Windows 分隔符，与 GameTaskManager 的解析方式一致。
+        var filePath = Path.Combine(assetsFolder, assetName.Replace('\\', Path.DirectorySeparatorChar));
         if (!File.Exists(filePath))
         {
             throw new FileNotFoundException($"未找到{taskName}中的{assetName}文件");

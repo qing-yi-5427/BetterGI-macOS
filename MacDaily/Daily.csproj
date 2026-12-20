@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><BH Condition="'$(BH)' == ''">../BetterGenshinImpact.Mac/bin/Release/net10.0/osx-arm64</BH></PropertyGroup>
+<PropertyGroup><AssemblySearchPaths>$(AssemblySearchPaths);$(BH)</AssemblySearchPaths></PropertyGroup>
+<ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" />
+<Reference Include="CommunityToolkit.Mvvm"><HintPath>$(BH)/CommunityToolkit.Mvvm.dll</HintPath></Reference>
+<Reference Include="Avalonia.Base"><HintPath>$(BH)/Avalonia.Base.dll</HintPath></Reference>
+<Reference Include="Avalonia.Controls"><HintPath>$(BH)/Avalonia.Controls.dll</HintPath></Reference>
+<Reference Include="Microsoft.ML.OnnxRuntime"><HintPath>$(BH)/Microsoft.ML.OnnxRuntime.dll</HintPath></Reference>
+<Reference Include="BetterGI.Mac"><HintPath>$(BH)/BetterGI.Mac.dll</HintPath></Reference>
+<Reference Include="OpenCvSharp"><HintPath>$(BH)/OpenCvSharp.dll</HintPath></Reference>
+</ItemGroup>
+</Project>

@@ -28,7 +28,12 @@ public class CombatScriptParser
         else if (Directory.Exists(path))
         {
             var files = Directory.GetFiles(path, "*.txt", SearchOption.AllDirectories);
+#if MACOS
+            var dailyTeam = BetterGenshinImpact.Mac.Services.DailyTeamScript.Load(path);
+            if (files.Length == 0 && dailyTeam == null)
+#else
             if (files.Length == 0)
+#endif
             {
                 Logger.LogError("战斗脚本文件不存在：{Path}", path);
                 throw new Exception("战斗脚本文件不存在");
@@ -47,7 +52,11 @@ public class CombatScriptParser
                 }
             }
 
+#if MACOS
+            return new CombatScriptBag(combatScripts) { DailyTeam = dailyTeam };
+#else
             return new CombatScriptBag(combatScripts);
+#endif
         }
         else
         {

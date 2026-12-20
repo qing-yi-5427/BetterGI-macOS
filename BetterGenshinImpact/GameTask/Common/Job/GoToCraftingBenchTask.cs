@@ -109,7 +109,13 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
         }
 
         Logger.LogInformation("→ {Name} 开始", TaskName);
-        for (int i = 0; i < _retryTimes; i++)
+#if MACOS
+        // 识别不可靠或提交后掉线时不能自动再提交。仅导航的重试仍按原设置执行。
+        const int attempts = 1;
+#else
+        var attempts = _retryTimes;
+#endif
+        for (int i = 0; i < attempts; i++)
         {
             try
             {
@@ -121,7 +127,7 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
             {
                 // 取消与运行环境停止（NormalEndException）不参与重试，直接向外抛出
                 Logger.LogError("前往合成台领取奖励执行异常：" + e.Message);
-                if (i == _retryTimes - 1)
+                if (i == attempts - 1)
                 {
                     // 重试全部失败，以业务失败结果通知调用方
                     return SoloTaskResult.Failed(CraftFailedReason, $"前往合成台合成浓缩树脂失败：{e.Message}");
@@ -135,6 +141,16 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
         // 循环内每次迭代都会返回，这里只在重试次数配置为 0 时到达
         return SoloTaskResult.Failed(CraftFailedReason, "前往合成台合成浓缩树脂失败：未执行任何尝试。");
     }
+
+#if MACOS
+    /// <summary>指定份数是上限，同时受树脂保留量和背包余位约束。识别失败时禁止提交。</summary>
+    internal static int SafeCraftCount(int original, int condensed, int reserve, int? requested)
+    {
+        if (original is < 0 or > 200 || condensed is < 0 or > 5 || reserve is < 0 or > 200 || requested is < 0)
+            throw new InvalidOperationException("树脂读数或参数无效，未执行合成。");
+        return Math.Min(requested ?? 5, Math.Min(5 - condensed, Math.Max(0, original - reserve) / 60));
+    }
+#endif
 
     /// <summary>
     /// 执行一次“前往合成台并合成浓缩树脂”的完整流程，结束后返回主界面。
@@ -158,10 +174,17 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
         if (resin.IsExist())
         {
             // 3. 点击合成树脂：指定份数或保留量大于 0 时先识别数量再计算合成次数
+#if !MACOS
             if (param.CraftCount is > 0 || minResinToKeep > 0)
+#endif
             {
+#if MACOS
+                var originalResinCount = -1;
+                var condensedResinCount = -1;
+#else
                 var originalResinCount = 0;
                 var condensedResinCount = 0;
+#endif
                 var originalResinCountRa = ra.Find(ElementRecognition.Get("fragileResinCount", ra));
                 if (!originalResinCountRa.IsEmpty())
                 {
@@ -170,7 +193,11 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
                         originalResinCountRa.Width, originalResinCountRa.Height);
                     var count = OcrFactory.Paddle.OcrWithoutDetector(countArea.SrcMat);
                     // Logger.LogInformation("识别原粹树脂数量：{Count}", count);
+#if MACOS
+                    var match = System.Text.RegularExpressions.Regex.Match(count, @"^\s*(\d{1,3})\s*[/／]\s*60\s*$");
+#else
                     var match = System.Text.RegularExpressions.Regex.Match(count, @"(\d+)\s*[/17]\s*(6|60)");
+#endif
                     if (match.Success)
                     {
                         var numericPart = match.Groups[1].Value;
@@ -189,7 +216,11 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
                         var countArea = ra.DeriveCrop(condensedResinCountRa.X + condensedResinCountRa.Width,
                             condensedResinCountRa.Y, condensedResinCountRa.Width*5/3, condensedResinCountRa.Height);
                         var count = OcrFactory.Paddle.OcrWithoutDetector(countArea.CacheGreyMat);
+#if MACOS
+                        condensedResinCount = int.TryParse(count.Trim(), out var value) ? value : -1;
+#else
                         condensedResinCount = StringUtils.TryParseInt(count);
+#endif
                     }
                     return condensedResinCount >= 0 && condensedResinCount <=5;
                 },ct,3,200); 
@@ -200,6 +231,12 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
                     throw new Exception($"识别浓缩树脂数量失败: {condensedResinCount}");
                 }
                 
+#if MACOS
+                var requested = param.CraftCount ?? (minResinToKeep == 0 ? 1 : 5);
+                var craftsNeeded = SafeCraftCount(originalResinCount, condensedResinCount, minResinToKeep, requested);
+                Logger.LogInformation("原粹树脂 {Original}，浓缩树脂 {Condensed}，保留 {Reserve}，本次最多合成 {Count} 份",
+                    originalResinCount, condensedResinCount, minResinToKeep, craftsNeeded);
+#else
                 // 每次合成消耗的数量
                 const int resinConsumedPerCraft = 60;
                 // 最大可合成次数
@@ -229,6 +266,7 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
                 {
                     craftsNeeded = 0;
                 }
+#endif
                 craftedCount = craftsNeeded;
                 if (craftsNeeded > 0)
                 {
@@ -250,7 +288,12 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
                     await _runtime.Delay(300, ct);
                     using var confirmCapture = _runtime.CaptureToRectArea();
                     Bv.ClickBlackConfirmButton(confirmCapture);
+#if MACOS
+                    craftedCount = null;
+                    message = $"已尝试合成 {craftsNeeded} 份浓缩树脂，请核对实际数量。";
+#else
                     message = $"已合成浓缩树脂 {craftsNeeded} 次。";
+#endif
                 }
                 else
                 {
@@ -258,6 +301,7 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
                     message = "无需合成浓缩树脂。";
                 }
             }
+#if !MACOS
             else
             {
                 //await Delay(100000, ct);//调试延时=========
@@ -268,6 +312,7 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
                 Bv.ClickBlackConfirmButton(confirmCapture);
                 message = "已合成浓缩树脂。";
             }
+#endif
             await _runtime.Delay(1300, ct);
             // 直接ESC退出即可
             InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
@@ -275,7 +320,11 @@ public class GoToCraftingBenchTask : ISoloTask<CraftCondensedResinParam, CraftCo
         else
         {
             Logger.LogInformation("无需合成浓缩树脂");
+#if MACOS
+            message = "未找到可合成的浓缩树脂配方，未提交合成。";
+#else
             message = "无需合成浓缩树脂。";
+#endif
             craftedCount = 0;
         }
 

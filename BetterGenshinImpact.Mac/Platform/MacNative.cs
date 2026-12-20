@@ -62,6 +62,10 @@ public static partial class MacNative
 {
     private const string LibName = "libBgiMacNative.dylib";
 
+    /// <summary>将本机事件投递限定到当前绑定的原神窗口。</summary>
+    [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void bgi_mac_bind_input_window(uint windowId);
+
     [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int bgi_mac_get_main_screen_info(out double outLogicalW, out double outLogicalH, out double outScale);
 

@@ -145,13 +145,33 @@ public class AutoAlbumTask : ISoloTask<AutoMusicGameParam, NoData>
             difficultyLevels = [Array.Find(defaultDifficultyLevels, level => level.Item1 == musicLevel)];
         }
 
+#if MACOS
+        int totalPlayed = 0;
+#endif
         foreach (var (difficultyName, xPos, yPos, canorusAsset) in difficultyLevels)
         {
             Logger.LogInformation("开始演奏{Difficulty}难度的乐曲", difficultyName);
 
+#if MACOS
+            // 不同主题曲目数不同。记录标题并验证选曲已切换，避免多刷第一首或卡在同一首。
+            var seen = new HashSet<string>();
+            int played = 0;
+            string? last = null;
+            while (true)
+#else
             // 每个难度12首曲子
             for (int i = 0; i < 13; i++)
+#endif
             {
+#if MACOS
+                string track = PlayCoverMusic.CurrentTrack(_runtime);
+                if (track == last) throw new InvalidOperationException("切换曲目未生效，已停止以免重复演奏。");
+                if (!seen.Add(track)) break;
+                if (seen.Count > 99) throw new InvalidOperationException("无法核实专辑边界。");
+                int i = seen.Count - 1;
+                last = track;
+                Logger.LogInformation("当前曲目 {Track}", track);
+#endif
                 if (_config.AutoMusicGameConfig.MustCanorusLevel)
                 {
                     using var canoraArea = _runtime.CaptureToRectArea();
@@ -182,6 +202,16 @@ public class AutoAlbumTask : ISoloTask<AutoMusicGameParam, NoData>
                 }
 
 
+#if MACOS
+                await PlayCoverMusic.StartSong(_runtime, xPos, yPos, ct);
+                var songResult = await _autoMusicGameTask.RunAsync(_taskParam, ct);
+                if (songResult.Kind == SoloTaskResultKind.Failed) return songResult;
+                await PlayCoverMusic.BackToAlbum(_runtime, ct);
+                played++;
+                totalPlayed++;
+                Logger.LogInformation("曲目已结算并返回列表，{Result}", songResult.Message);
+                if (_config.AutoMusicGameConfig.TrackLimit > 0 && played >= _config.AutoMusicGameConfig.TrackLimit) break;
+#else
                 // 点击确认按钮
                 using (var confirmArea = _runtime.CaptureToRectArea())
                 {
@@ -244,6 +274,7 @@ public class AutoAlbumTask : ISoloTask<AutoMusicGameParam, NoData>
                 await _runtime.Delay(2000, ct);
 
                 await Bv.WaitUntilFound(_runtime, RecognitionAssets.Get("AutoMusicGame", "UiLeftTopAlbumIcon", _runtime.SystemInfo), ct);
+#endif
                 Logger.LogDebug("切换到下一首乐曲");
                 _runtime.GameRegion1080PPosClick(310, 220);
                 await _runtime.Delay(800, ct);
@@ -253,6 +284,10 @@ public class AutoAlbumTask : ISoloTask<AutoMusicGameParam, NoData>
         }
 
         Logger.LogInformation("当前专辑所有乐曲演奏结束");
+#if MACOS
+        return SoloTaskResult.Unverified($"专辑检查结束，已演奏并返回列表 {totalPlayed} 首。");
+#else
         return SoloTaskResult.Unverified("当前专辑所有乐曲演奏结束");
+#endif
     }
 }

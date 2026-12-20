@@ -56,6 +56,9 @@ public class ClaimMailRewardsTask : ISoloTask<NoParam, NoData>
     {
         await _returnMainUiTask.Start(ct);
 
+#if MACOS
+        return await MacMailRewards.ClaimAsync(_runtime, _returnMainUiTask, ct);
+#else
         await _runtime.Delay(200, ct);
 
         InputHub.Background.SimulateAction(GIActions.OpenPaimonMenu); // ESC 
@@ -99,5 +102,6 @@ public class ClaimMailRewardsTask : ISoloTask<NoParam, NoData>
         // 关闭
         await _returnMainUiTask.Start(ct);
         return SoloTaskResult.Unverified(message);
+#endif
     }
 }
