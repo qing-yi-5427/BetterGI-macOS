@@ -280,7 +280,7 @@
                     <Button x:Name="OdSave" Content="保存计划" Click="OnSaveDaily" VerticalAlignment="Center" Margin="6,0,0,0"/>
                   </StackPanel>
                   <StackPanel x:Name="SlotBindings"/>
-                  <TextBlock Text="早晚配置自动保存，修改时间或开关请点「保存计划」。北京时间，24 小时制。关闭窗口后继续在菜单栏运行，退出应用会暂停定时。" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                  <TextBlock Text="一条龙使用后台键鼠。先退出手动打开的原神并检查环境。可用其他窗口遮住游戏，运行时请勿切入、隐藏、最小化或缩放。早晚配置自动保存，修改时间或开关请点「保存计划」。时间按北京时间计算，关闭窗口后继续在菜单栏运行。" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                   <TextBlock x:Name="OdMessage" IsVisible="False" FontSize="13" TextWrapping="Wrap"/>
                 </StackPanel>
               </Border>

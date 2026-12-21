@@ -26,11 +26,15 @@ internal static partial class Lab {
  static Dry dry=new();
  static BgiMacWindowInfo w;
  static GameRuntime game=null!;
- /// <summary>检测应用与窗口前台状态，防止向切换后的应用发送输入。</summary>
+ /// <summary>所有读屏和输入都使用这次启动的进程与专用连接。</summary>
+ static LocalInput privateInput=null!;
+ /// <summary>确认游戏仍处于后台，并让监督进程再次校验本轮连接。</summary>
  static void Guard(){
-   if(!game.Window.IsForeground||!game.Window.IsAlive||game.Window.IsMinimized||
-     MacNative.bgi_mac_find_genshin_window(null,out var now)==0||!SameContent(w,now)||
-     MacNative.bgi_mac_has_accessibility_permission()==0)throw new Exception("window changed");
+   if(privateInput==null || !game.Window.IsAlive || game.Window.IsMinimized || game.Window.IsForeground ||
+      MacNative.bgi_mac_get_window_info(w.WindowId,out var bound)==0 || !SameContent(w,bound) ||
+      bound.BundleId!="com.miHoYo.Yuanshen" || bound.WindowTitle!="原神")
+      throw new InvalidOperationException("window changed，原神窗口已变化或用户接管");
+   privateInput.Send(0);
  }
  /// <summary>用复制的配置和助手资源构建本地服务。</summary>
  static ServiceProvider Init() {
@@ -111,30 +115,11 @@ internal static partial class Lab {
      Console.WriteLine("离线检查通过");
      return 0;
    }
-   if(MacNative.bgi_mac_find_genshin_window(null,out w)==0||w.BundleId!="com.miHoYo.Yuanshen"||w.WindowTitle!="原神")return 2;
-   using var sp=Init();
-   using var win=new MacGameWindow((nint)w.WindowId);
-   if(!IsGameContent(w)){Console.WriteLine("等待可见的 16:9 原神内容区域");return 3;}
-   using var cap=new DailyCapture(w);
-   var board=new NoOpMaskWindowDrawingBoard();
-   var info=new SystemInfo(DailyCapture.Viewport,board);
-   Console.WriteLine($"screen={info.DisplaySize} size={info.GameScreenSize.Width}x{info.GameScreenSize.Height} scale={info.DpiScale} foreground={win.IsForeground}");
-   Console.WriteLine($"窗口内容 {w.Width}×{w.Height-w.ContentOffsetY}，屏幕缩放 {w.BackingScale}");
-   cap.Start(win.Handle);
-   InputHub.Attach(dry);
-   using var runtime=game=new GameRuntime(GameRuntimeKind.Win32Window,win,cap,dry,info,board,new NoOpMaskWindowMapState());
-   using var frame=cap.Capture();
-   if(frame==null)return 3;
-   Console.WriteLine($"owner={win.ProcessName} activeProcess={SystemControl.GetActiveProcessName()} operable={BetterGenshinImpact.GameTask.Common.GameRuntimeExtensions.IsOperable(game)}");
-   if(args.Length==2 && args[0]=="daily"){
-       if(!win.IsForeground)return 2;
-       Guard();
-       using var input=new MacInputBackend((nint)w.WindowId,MapInput);
-       InputHub.Attach(input);
-       try {return Go(args[1],input);} finally{input.ReleaseAll();InputHub.Attach(dry);}
-   }
+   if(args is ["daily",var stage] && Environment.GetEnvironmentVariable("MHY_GI_FD")!=null)
+       return RunPrivate(stage);
+   Console.Error.WriteLine("请从 BetterGI 一条龙启动后台日常，未连接时不会回退到系统键鼠");
    return 12;
   }catch(Exception e){Console.Error.WriteLine(e.Message);return 10;}
-  finally {if(args is not ["--self-test"])Microsoft.ML.OnnxRuntime.OrtEnv.Instance().Dispose();}
+  finally {if(privateInput!=null)Microsoft.ML.OnnxRuntime.OrtEnv.Instance().Dispose();}
  }
 }

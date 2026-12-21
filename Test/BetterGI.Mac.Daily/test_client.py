@@ -22,7 +22,8 @@ class Schedule(unittest.TestCase):
     def test_session(self):
         state=dict(asleep=False,unlocked=True,compatible=True,screen=True,ax=True,idle=80,gi=False)
         self.assertIsNone(c.reason(state))
-        for name in state:
+        self.assertIsNone(c.reason(dict(state,ax=False,idle=0)))
+        for name in ("asleep","unlocked","compatible","screen","gi"):
             self.assertTrue(c.reason(dict(state,**{name: not state[name]})))
     def test_virtual(self):
         state=dict(asleep=False,unlocked=True,physical=False,compatible=True,screen=True,ax=True,idle=80,gi=False)

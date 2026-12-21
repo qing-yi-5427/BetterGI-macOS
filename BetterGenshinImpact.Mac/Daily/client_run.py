@@ -22,7 +22,7 @@ ZONE=dt.timezone(dt.timedelta(hours=8))
 MANUAL=False
 ATTACHED=False
 GRACE=dt.timedelta(minutes=10)
-ENV=dict(os.environ,PATH='/usr/local/share/dotnet:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',LANG='en_US.UTF-8',PYTHONNOUSERSITE='1')
+ENV=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',PATH='/usr/local/share/dotnet:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',LANG='en_US.UTF-8',PYTHONNOUSERSITE='1')
 for k in ('PYTHONPATH','PYTHONHOME','VIRTUAL_ENV','DYLD_LIBRARY_PATH'):
     ENV.pop(k,None)
 
@@ -63,15 +63,14 @@ def reason(state):
     if state['asleep']:return '显示器未唤醒'
     if not state['unlocked']:return '需要本人解锁'
     if not state.get('compatible'):return '没有可用的活动显示区域'
-    if not state['ax'] or not state['screen']:return 'BetterGI 缺少辅助功能或录屏权限'
+    if not state['screen']:return 'BetterGI 缺少录屏权限'
     if state['gi']:return '已有原神窗口，未接管'
-    if not MANUAL and state['idle']<30:return '键鼠仍在使用'
     return None
 
 def check():
     if ATTACHED:return '客户端正在运行其他任务'
     if not (DAILY/'supervisor.py').is_file() or not PYTHON.is_file():return '执行器或 Python 运行环境不可用'
-    if busy(ROOT/'worker/daily.lock'):return '有其他游戏任务占用'
+    if busy(ROOT/'worker/daily.lock'):return '已有原神日常正在执行'
     why=reason(session())
     if why:return why
     return None
@@ -92,7 +91,7 @@ def await_ready(slot):
             sp.run(['/usr/bin/caffeinate','-du','-t','4'],timeout=10)
             time.sleep(3)
             continue
-        if why in ('需要本人解锁','BetterGI 缺少辅助功能或录屏权限'):
+        if why in ('需要本人解锁','BetterGI 缺少录屏权限'):
             break
         if MANUAL or ATTACHED:break
         time.sleep(8)
@@ -119,7 +118,7 @@ def run_game(slot):
     work.mkdir(exist_ok=True)
     output=RUNS/(ident+'.log')
     with output.open('x') as f:
-        rc=sp.run(['/usr/bin/caffeinate','-di','/usr/bin/python3','-u',DAILY/'supervisor.py'],
+        rc=sp.run(['/usr/bin/caffeinate','-di',PYTHON,'-B','-u',DAILY/'supervisor.py'],
                   cwd=work,env=dict(ENV,BGI_CLIENT_RUN=ident,BGI_STATE=str(work)),
                   stdin=sp.DEVNULL,stdout=f,stderr=sp.STDOUT).returncode
     import re
@@ -208,11 +207,19 @@ def probe():
     try:
         state=session()
         ready=all(path.is_file() for path in (DAILY/'supervisor.py',DAILY/'run.sh',DAILY.parents[1]/'MacOS/Daily.dll'))
+        # 在实际运行环境加载依赖并检查插件和签名，不打开游戏、不发消息。
+        lib=DAILY.parents[1]/'MacOS/libBgiWindowOnly.dylib'
+        ready=ready and lib.is_file() and sp.run(
+            [PYTHON,'-B','-c','from playcover_input.bridge import DailyGI; import ctypes,sys; ctypes.CDLL(sys.argv[1])',lib],
+            env=ENV,cwd=DAILY,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=40).returncode==0
+        plugin=ready and sp.run(
+            [PYTHON,'-B','-c','from playcover_input.installed import Installed; Installed().prepare()'],
+            env=ENV,cwd=DAILY,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=60).returncode==0
         test='import qq_send as q; q.config(q.CONFIG,q.PIN)'
-        qq=sp.run([PYTHON,'-c',test],env=ENV,cwd=DAILY,stdout=sp.DEVNULL,
+        qq=sp.run([PYTHON,'-B','-c',test],env=ENV,cwd=DAILY,stdout=sp.DEVNULL,
                   stderr=sp.DEVNULL,timeout=12).returncode==0
-        result=dict(at=now().isoformat(),screen=state['screen'],ax=state['ax'],runner=ready,qq=qq,
-                    unlocked=state['unlocked'],compatible=state['compatible'],mode='client')
+        result=dict(at=now().isoformat(),screen=state['screen'],plugin=plugin,runner=ready,qq=qq,
+                    unlocked=state['unlocked'],compatible=state['compatible'],mode='background')
     except Exception as exc:result=dict(error=type(exc).__name__)
     save(ROOT/'client-check.json',result)
     print(json.dumps(result),flush=True)

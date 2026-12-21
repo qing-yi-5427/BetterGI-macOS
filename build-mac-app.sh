@@ -23,12 +23,12 @@ clang -fobjc-arc -shared -fPIC -O2 -Wno-deprecated-declarations -Wno-unused-para
 
 echo "[2/5] Building BetterGenshinImpact.Mac (Release, osx-arm64)..."
 "$DOTNET_BIN" build "$ROOT_DIR/BetterGenshinImpact.Mac/BetterGenshinImpact.Mac.csproj" \
-  -c Release --nologo -clp:ErrorsOnly "${@}"
+  -c Release --nologo -clp:ErrorsOnly ${1+"$@"}
 
 BUILD_OUT="$ROOT_DIR/BetterGenshinImpact.Mac/bin/Release/net10.0/osx-arm64"
 
 echo "[3/5] Building the one-dragon worker..."
-"$DOTNET_BIN" build "$ROOT_DIR/MacDaily/Daily.csproj" -c Release -p:BH="$BUILD_OUT" --nologo -clp:ErrorsOnly "${@}"
+"$DOTNET_BIN" build "$ROOT_DIR/MacDaily/Daily.csproj" -c Release -p:BH="$BUILD_OUT" --nologo -clp:ErrorsOnly ${1+"$@"}
 WORKER="$ROOT_DIR/MacDaily/bin/Release/net10.0"
 echo "[4/5] Packaging $APP_DIR ..."
 SAVED_CFG=""
@@ -40,6 +40,11 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RES_DIR"
 
 cp -R "$BUILD_OUT/"* "$MACOS_DIR/"
+# 日常只绑定这一份窗口库，缺失任何接口时不能切回桌面键鼠。
+xcrun clang -O2 -dynamiclib -fobjc-arc -arch arm64 -install_name @rpath/libBgiWindowOnly.dylib \
+  -framework Foundation -framework AppKit -framework CoreGraphics -framework ScreenCaptureKit \
+  -framework CoreMedia -framework CoreVideo "$ROOT_DIR/MacNative/BgiWindowOnly.m" \
+  -o "$MACOS_DIR/libBgiWindowOnly.dylib"
 cp "$WORKER"/Daily.{dll,deps.json,runtimeconfig.json} "$MACOS_DIR/"
 if [ -n "$SAVED_CFG" ] && [ -f "$SAVED_CFG" ]; then
   mkdir -p "$MACOS_DIR/User"
@@ -49,6 +54,8 @@ fi
 cp "$ROOT_DIR/BetterGenshinImpact/Resources/Images/logo.png" "$RES_DIR/logo.png" 2>/dev/null || true
 mkdir -p "$RES_DIR/Daily"
 cp "$ROOT_DIR"/BetterGenshinImpact.Mac/Daily/*.py "$ROOT_DIR"/BetterGenshinImpact.Mac/Daily/{exception.txt,run.sh,requirements.txt} "$RES_DIR/Daily/"
+mkdir -p "$RES_DIR/Daily/playcover_input"
+cp "$ROOT_DIR"/BetterGenshinImpact.Mac/Daily/playcover_input/{*.py,LICENSE.UnideskInput} "$RES_DIR/Daily/playcover_input/"
 chmod +x "$RES_DIR/Daily/run.sh"
 chmod +x "$MACOS_DIR/BetterGI.Mac"
 
@@ -68,7 +75,7 @@ cat > "$CONTENTS/Info.plist" <<EOF
   <key>CFBundleVersion</key>
   <string>0.67.2</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.67.2-mac.1</string>
+  <string>0.67.2-mac.2</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleExecutable</key>

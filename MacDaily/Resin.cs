@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Input;
 using OpenCvSharp;
 using BetterGenshinImpact.Mac.Platform;
 using System.Text.Json;
@@ -54,7 +55,7 @@ internal static partial class Lab {
    throw new Exception("征讨之花未确认");
  }
 
- static void Resin(MacInputBackend input){
+ static void Resin(IInputBackend input){
    World();K("1",850);
    Guide();
    if(ReadBossGoal(out _) is not {} live){Back();return;}

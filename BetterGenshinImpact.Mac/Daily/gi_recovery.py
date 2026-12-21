@@ -108,7 +108,7 @@ def skipped_launches(folder,key,profile):
         run=load(path)
         if run.get('slot')!=slot or run.get('state')!='skipped' or not run.get('ended'):continue
         if run.get('issue') not in ('显示器未唤醒','需要本人解锁','没有可用的活动显示区域','未找到实体显示器','未找到可容纳游戏窗口的 2 倍缩放显示器',
-                'BetterGI 缺少辅助功能或录屏权限','执行器或 Python 运行环境不可用','无法确认会话或其他游戏状态'):
+                'BetterGI 缺少辅助功能或录屏权限','BetterGI 缺少录屏权限','执行器或 Python 运行环境不可用','无法确认会话或其他游戏状态'):
             continue
         try:label=dt.datetime.strptime(slot,'%Y%m%d-%H%M').strftime('%m月%d日 %H:%M')
         except ValueError:continue
@@ -120,7 +120,8 @@ def prepare(folder,key,profile,tasks,rows,summary,notify):
         return summary,[]
     if not notify and (os.environ.get('BGI_CLIENT_RUN') or not saved_notify(profile)):
         return summary,[]
-    if (folder.parent/'sea-pending.json').exists() or not (EXIT in rows or KEEP in rows):
+    if ((folder.parent/'sea-pending.json').exists() or (folder.parent/'party-return.json').exists()
+            or not (EXIT in rows or KEEP in rows)):
         return summary,[]
     if '阶段完成 endcheck' not in rows or not any(r.startswith('日常流程已结束，') for r in rows) or events(rows,'未完成阶段 '):
         return summary,[]

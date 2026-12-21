@@ -4,6 +4,16 @@
 
 **[macOS 构建与配置](Docs/macOS.md)** · [独立任务说明](BetterGenshinImpact.Mac/独立任务.md) · [上游项目](https://github.com/babalae/better-genshin-impact) · [原始 macOS 移植](https://github.com/pokemc32ryan/better-genshin-impact)
 
+## 后台键鼠 · 0.67.2-mac.2
+
+**[安装与更新指南](Docs/macOS.md#后台键鼠)** · [下载双模式插件](https://github.com/qing-yi-5427/UnideskInput/releases/download/v1.0.6-dual.1/UnideskInput.dylib) · [绝区零一条龙](https://github.com/qing-yi-5427/ZenlessZoneZero-OneDragon-mac)
+
+1. 给 PlayCover 国服原神安装 `UnideskInput v1.0.6-dual.1`，关闭 PlayCover 自带键位映射。手动登录并完成更新后退出游戏。
+2. 按指南安装或更新 Python 依赖，重新构建并打开 BetterGI。进入「一条龙 → 检查环境」，确认「后台键鼠就绪」。保持 Mac 亮屏解锁。
+3. 选择方案，点「立即运行」或沿用客户端定时。由助手启动原神，窗口可被遮挡。两款助手能分别启动各自的游戏，无需另开控制脚本。手动玩时先结束本轮、退出游戏，再从 PlayCover 正常打开。
+
+本次更新为一条龙加入独立键鼠和单窗口截图，移除桌面键鼠空闲限制。可选的临时切队只使用已经保存、四人顺序完全匹配的队伍，收尾时核对并切回原队。「独立任务」仍使用前台键鼠。后台连接失败会停止，不会接管手动游戏或回退至桌面输入。
+
 本分支保留上游 GPL-3.0 许可证、贡献历史和文档。下方 Windows 下载与功能介绍来自上游，macOS 功能范围及配置请以本分支指南为准。
 
 ---

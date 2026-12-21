@@ -17,7 +17,7 @@ internal static partial class Lab {
    }
    return best;
  }
- sealed class SafeBattle(MacInputBackend native,CancellationToken token):InputChannelBase,IInputBackend{
+ sealed class SafeBattle(IInputBackend native,CancellationToken token):InputChannelBase,IInputBackend{
    public IInputChannel Foreground=>this;
    public IInputChannel Background=>this;
    public InputBackendKind Kind=>InputBackendKind.Win32;
@@ -30,33 +30,44 @@ internal static partial class Lab {
       if(Team.Value.MainSlot>0 && (int)k==(int)User32.VK.VK_1+Team.Value.MainSlot-1)Interlocked.Exchange(ref mainSince,Environment.TickCount64);
       else if(k==User32.VK.VK_1 || k==User32.VK.VK_2 || k==User32.VK.VK_3 || k==User32.VK.VK_4 || k==User32.VK.VK_ESCAPE || k==User32.VK.VK_M)
           Interlocked.Exchange(ref mainSince,0);
-      Console.WriteLine("BGI "+k);native.Foreground.Keyboard.KeyDown(k);}
-   protected override void OnKeyUp(User32.VK k)=>native.Foreground.Keyboard.KeyUp(k);
+      Console.WriteLine("BGI "+k);native.Background.Keyboard.KeyDown(k);}
+   protected override void OnKeyUp(User32.VK k)=>native.Background.Keyboard.KeyUp(k);
    protected override void OnKeyPress(User32.VK k){OnKeyDown(k);try{Thread.Sleep(105);}finally{OnKeyUp(k);}}
    protected override void OnMouseButton(InputMouseButton b,bool down){
      Need(b==InputMouseButton.Left,"非普攻操作");
-     if(down){Check();native.Foreground.Mouse.LeftButtonDown();}else native.Foreground.Mouse.LeftButtonUp();
+     if(down){Check();native.Background.Mouse.LeftButtonDown();}else native.Background.Mouse.LeftButtonUp();
    }
    protected override void OnMouseClick(InputMouseButton b){OnMouseButton(b,true);try{Thread.Sleep(75);}finally{OnMouseButton(b,false);}}
    protected override void OnMoveBy(int x,int y)=>throw new Exception("禁止移出窗口");
    protected override void OnMoveTo(double x,double y)=>throw new Exception("战斗不点击菜单");
    protected override void OnScroll(int n)=>throw new Exception("战斗不滚动");
  }
- /// <summary>领取类任务不依赖配队。开启任一树脂任务时须先匹配完整的本地队伍。</summary>
+ /// <summary>领取类任务不依赖配队，战斗前仍需精确核对实际四个站位。</summary>
+ static bool NeedsTeam => Profile.TaskOrder.Any(id=>Profile.TaskEnabledList[id] &&
+        Profile.TaskDefinitions[id] is "自动首领讨伐" or "自动秘境");
+ /// <summary>不放宽首领或秘境的队伍保护。</summary>
  static void CheckTeam(){
-   if(!Profile.TaskOrder.Any(id=>Profile.TaskEnabledList[id] &&
-        Profile.TaskDefinitions[id] is "自动首领讨伐" or "自动秘境"))return;
+    if(NeedsTeam) PartyRoster(true);
+ }
+ /// <summary>读取真实头像，首尾识别要求连续两帧四个站位完全相同。</summary>
+ static string[] PartyRoster(bool requireTraining){
    Need(string.IsNullOrEmpty(cfg.AutoFightConfig.TeamNames),"存在手填队伍，不能验证真实站位");
-   for(int attempt=0;attempt<3;attempt++){
+   string[] previous=[];
+   for(int attempt=0;attempt<8;attempt++){
      Guard();
      using var team=new CombatScenes(game,cfg);
      using var cap=game.Capture.Capture()!;
      using var frame=new BetterGenshinImpact.GameTask.CaptureContent(cap.Frame.Clone(),1,50,game.SystemInfo);
-     if(team.InitializeTeam(frame.CaptureRectArea).CheckTeamInitialized() &&
-        team.GetAvatars().Select(a=>a.Name).SequenceEqual(Slots))return;
-     Thread.Sleep(550);
+     bool ready=team.InitializeTeam(frame.CaptureRectArea).CheckTeamInitialized();
+     var actual=team.GetAvatars().Select(a=>a.Name).ToArray();
+     if(ready && actual.Length==4 && actual.Distinct().Count()==4){
+        if(requireTraining && actual.SequenceEqual(Slots))return actual;
+        if(!requireTraining && actual.SequenceEqual(previous))return actual;
+        previous=actual;
+     }else previous=[];
+     Thread.Sleep(470);
    }
-   throw new InvalidOperationException("未识别到完整培养队，保留队伍和装备");
+   throw new InvalidOperationException("未确认队伍四个位置，保留队伍和装备");
  }
  static void VerifyWorld(string tag){
    World();CheckTeam();Page(tag);
@@ -74,7 +85,7 @@ internal static partial class Lab {
    finally{ctl.Keyboard.KeyUp(way);}
    Console.WriteLine("主攻位站场侧闪 "+phase);
  }
- static void Combat(MacInputBackend input){
+ static void Combat(IInputBackend input){
    CheckTeam();
    var path=ValidateTeamFile(TeamPath,true);
    var param=new AutoFightParam(path,cfg.AutoFightConfig){

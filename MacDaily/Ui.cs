@@ -28,7 +28,7 @@ internal static partial class Lab {
    Cv2.ImWrite(root+"/ref/"+name+".jpg",m);
    var str=Read(m);Console.WriteLine(name+" "+str);return str;
  }
- /// <summary>单次按键，焦点异常时立即停止。</summary>
+ /// <summary>单次按键，窗口归属异常或被切到前台时立即停止。</summary>
  static void K(string key,int delay=900,int ms=155){
    Guard();
    var v=Enum.Parse<User32.VK>("VK_"+key);
@@ -38,12 +38,12 @@ internal static partial class Lab {
  /// <summary>窗口内点击，先移动并等待光标稳定。</summary>
  static void T(int x,int y,int delay=850){
    Guard(); if(x<1||x>958||y<1||y>539)throw new ArgumentOutOfRangeException();
-   var target=ContentPoint(w,2*x,2*y);
+   var local=privateInput??throw new InvalidOperationException("日常点击缺少专用通道");
    game.GameRegion1080PPosMove(2*x,2*y);
    Thread.Sleep(390);Guard();
-   MacNative.bgi_mac_get_mouse_position(out var px,out var py);
-   Need(Math.Abs(px-target.X)<=4 && Math.Abs(py-target.Y)<=4,
-        $"游戏指针与目标不一致，已取消点击，目标 {target.X:F0},{target.Y:F0}，实际 {px:F0},{py:F0}");
+   var point=local.Send(0);
+   Need(Math.Abs(point.x-2*x)<=2 && Math.Abs(point.y-2*y)<=2 && (point.flags&14)==6,
+        "游戏内指针与目标不一致或已切换到视角模式，已取消点击");
    ctl.Mouse.LeftButtonDown().Sleep(155).LeftButtonUp();
    Thread.Sleep(delay);
  }
@@ -53,9 +53,10 @@ internal static partial class Lab {
  static void Need(bool ok,string reason){if(!ok)throw new InvalidOperationException(reason);}
  /// <summary>匹配当前大世界。</summary>
  static bool MainUI()=>Bv.WhichGameUi(game)==GameUiCategory.Main;
- /// <summary>独立入口。</summary>
- static int Go(string step,MacInputBackend input){
-   ctl=input.Foreground;
+ /// <summary>仅绑定当前原神进程的后台通道可以执行日常。</summary>
+ static int Go(string step,IInputBackend input){
+   Need(input is LocalInput && ReferenceEquals(input,privateInput),"日常未连接本轮原神进程");
+   ctl=input.Background;
    try{
      switch(step){
        case "resin":Resin(input);break;
@@ -89,6 +90,7 @@ internal static partial class Lab {
        case "exp":Expedition();break;
        case "walk":WalkGuild();break;
        case "ready":Ready();break;
+       case "restoreparty":RestoreParty();break;
        case "endcheck":
          Need(!File.Exists(PendingFile),"仍有未核实的首领结算");
          if(!MainUI()){
@@ -561,7 +563,7 @@ internal static partial class Lab {
  /// <summary>仅处理已登录游戏的入口和资源更新通知，绝不操作账户选择。</summary>
  static bool Hud(string s)=>s.Contains("Lv.")||Regex.IsMatch(s,@"4\d\d,50\d:\d+/\d{4,6}");
  static void Ready(){
-   bool blessing=false, receipt=false; int entries=0, blank=0;
+   bool blessing=false, receipt=false; int entries=0, blank=0, titles=0;
    for(int i=0;i<48;i++){
      Guard();
      using var m=Shot();var s=Read(m);
@@ -569,9 +571,11 @@ internal static partial class Lab {
      if(s.Length==0)blank++;else blank=0;
      if(blank>=12 && entries==0 && !blessing && !receipt)
         throw new Exception("启动阶段持续空帧，尚无进入操作");
-     if(MainUI()&&Hud(s)){CheckTeam();
+     if(MainUI()&&Hud(s)){PrepareParty();
        Console.WriteLine("已确认进入大世界");return;
      }
+     if(Regex.IsMatch(s, "验证码|手机号|选择账号|确认购买|重新登录|更新通知|实名认证|用户协议"))
+        throw new InvalidOperationException("请先手动处理游戏登录、更新或确认弹窗");
      if(!blessing && !s.Contains("购买") && !s.Contains("续费") &&
         Regex.IsMatch(s,@"剩余[0-9]+天") &&
         Find(s,"点击领取今日空月祝福奖励",out int bx,out int by,395,390,565,470)){
@@ -589,16 +593,14 @@ internal static partial class Lab {
        receipt=true;Console.WriteLine("已确认原石结算 "+(Regex.IsMatch(s,@"\b90\b")?"90":"数量待看图"));
        T(rx,ry,1380);continue;
      }
-     if(s.Contains("点击进入")&&Find(s,"点击进入",out int x,out int y,405,480,552,519)){
-       Need(++entries<=3,"进入按钮仍未响应，已停止重复操作");
-       Console.WriteLine($"识别到点击进入，位置 {x},{y}，第 {entries} 次");
-       T(x,y,5100);continue;
-     }
-     if(s.Contains("更新通知")&&s.Contains("重新登录")&&s.Contains("游戏已更新")){
-       Button(s,"确认",416,319,535,431,4300);continue;
-     }
-     if(s.Contains("验证码")||s.Contains("手机号")||s.Contains("选择账号"))throw new Exception("登录已失效");
-     if(MainUI() && Hud(s) && i>=3)throw new Exception("未确认本次培养队，请核对游戏账号和队伍");
+     if(s.Contains("适龄提示") && !s.Contains("确认") &&
+        Find(s,"点击进入",out int x,out int y,405,480,552,519) && (privateInput.Send(0).flags&15)==7){
+       if(++titles>=2 && entries==0){
+          entries++;
+          Console.WriteLine("已两次识别到点击进入");
+          T(x,y,5100);continue;
+       }
+     }else titles=0;
      Thread.Sleep(1420);
    }
    throw new Exception("游戏载入超时");

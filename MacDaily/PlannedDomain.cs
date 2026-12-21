@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Mac.Services;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -90,8 +91,8 @@ internal static partial class Lab {
    Console.WriteLine("主仓自动秘境、自选天赋、备选前置核验、原粹20及次数限制通过");
  }
 
- /// <summary>在本机锁定的前台会话运行原生秘境任务。失焦即取消。</summary>
- static ResinUsageReport RunNativeDomain(AutoDomainParam options,MacInputBackend input){
+ /// <summary>只在已绑定的后台会话中运行原生秘境，窗口状态变化即取消。</summary>
+ static ResinUsageReport RunNativeDomain(AutoDomainParam options,IInputBackend input){
    Guard();
    using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(24));
    var job=new AutoDomainTask(game,cfg).RunAsync(options,cancel.Token);
@@ -139,7 +140,7 @@ internal static partial class Lab {
  }
 
  /// <summary>从任务快照解析工作日，主目标与备选共同遵守次数和原粹预算。</summary>
- static void PlannedDomain(MacInputBackend input){
+ static void PlannedDomain(IInputBackend input){
    var settings=Settings("自动秘境");
    var plan=settings.DomainPlan??throw new InvalidDataException("未配置秘境");
    plan.Validate();

@@ -102,7 +102,8 @@ class PushTests(unittest.TestCase):
             (here/'logs').mkdir()
             rows=['执行 ready']
             close=Mock()
-            ctx=dict(rows=rows,finish=close,say=rows.append,here=here)
+            bg=Mock(started=True,closed=False,game=Mock(suspended=False))
+            ctx=dict(rows=rows,finish=close,say=rows.append,here=here,background=bg)
             exec(src[src.index('def close_after_error('):src.index('def run_and_report(')],ctx)
             cleanup=ctx['close_after_error']
             cleanup()
@@ -113,9 +114,13 @@ class PushTests(unittest.TestCase):
             self.assertIn('待核查 · 启动与登录',summary)
             self.assertIn('游戏已退出',summary)
             close.reset_mock()
-            for cause in ['执行 endcheck','运行中止 按要求安全停止','运行中止 游戏失焦或窗口变化']:
+            for cause in ['执行 endcheck','运行中止 按要求安全停止','运行中止 游戏被切到前台或窗口变化']:
                 rows[:]=[cause]
                 cleanup()
+            rows[:]=['执行 ready']
+            bg.game.suspended=True
+            cleanup()
+            bg.game.suspended=False
             rows[:]=['执行 resin']
             (here/'logs/sea-pending.json').touch()
             cleanup()
@@ -136,6 +141,8 @@ class PushTests(unittest.TestCase):
                 ctx=dict(os=Mock(environ={}),json=json,here=here,sys=sys,time=__import__('time'),re=__import__('re'),pathlib=__import__('pathlib'),
                     say=events.append,rows=events,log=Mock(),ready=lambda:None,stage=stage,
                     finish=lambda *_:events.append('已正常退出原神，进程已消失'),gi_report=report,gi_recovery=recovery)
+                bg=Mock(started=True,closed=False,game=Mock(suspended=False))
+                ctx.update(background=None,DailyGI=Mock(return_value=bg),restore_party=Mock(),party_file=here/'party-return.json')
                 ctx['flow_plan']=Mock()
                 ctx['flow_plan'].current.return_value={'Notify':True,'ExitGame':True}
                 ctx['flow_plan'].compile_flow.return_value=[('resin',{}),('commission',{'DailyBonus':True})]
@@ -144,6 +151,8 @@ class PushTests(unittest.TestCase):
                 with patch.object(report,'publish',return_value=delivery) as send:
                     self.assertEqual(ctx['run_and_report']([]),expected)
                     send.assert_called_once()
+                    ctx['DailyGI'].assert_called_once()
+                    bg.close.assert_called_once()
                     self.assertEqual(events.count('执行 resin'),1)
                     self.assertEqual(send.call_args.args[1],broken)
 if __name__=='__main__':unittest.main()

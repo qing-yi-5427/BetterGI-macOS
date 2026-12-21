@@ -1,5 +1,8 @@
 """组织各独立游戏阶段，任一阶段失败后仅在游戏主界面重试。"""
 import fcntl
+import signal
+from playcover_input.bridge import DailyGI
+from playcover_input.runtime import request_cancel
 import json
 import gi_report
 import gi_recovery
@@ -26,6 +29,10 @@ except BlockingIOError:
 stamp=time.strftime('%Y%m%d-%H%M%S')
 log=open(here/'logs'/f'{stamp}.log','a',buffering=1)
 rows=[]
+background=None
+party_file=here/'logs/party-return.json'
+signal.signal(signal.SIGINT,request_cancel)
+signal.signal(signal.SIGTERM,request_cancel)
 def say(text):
     rows.append(text)
     print(text,flush=True)
@@ -40,9 +47,11 @@ def stage(name,limit=95,options=None):
     check_stop()
     if name in ("guild","guildhere","hereclaim","guildclaim","guildbonus"):limit=330
     if name in ('resin','domain'):limit=2200
+    if name in ('ready','restoreparty'):limit=305
     say('执行 '+name)
-    proc=subprocess.Popen([tools/'run.sh','daily',name],env=flow_plan.worker_env(options) if options else None,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
-    try:
+    if background is None:raise RuntimeError('后台通道未就绪')
+    env=flow_plan.worker_env(options) if options else os.environ.copy()
+    with background.worker(name,env) as proc:
         # macOS 偶发 ONNX 退出等待。仅在子任务报告完成并释放按键后缩短等待。
         lines=queue.Queue()
         def pump():
@@ -54,6 +63,7 @@ def stage(name,limit=95,options=None):
         done=False
         deadline=time.monotonic()+limit
         while time.monotonic()<deadline:
+            background.poll()
             try: row=lines.get(timeout=0.5)
             except queue.Empty: continue
             if row is None:break
@@ -75,46 +85,35 @@ def stage(name,limit=95,options=None):
                     proc.wait()
                 if not done:say('超时，已停止本步骤')
         if 'window changed' in output:
-            sys.exit('游戏失焦或窗口变化，安全停止')
+            sys.exit('游戏被切到前台或窗口变化，已停止')
         return (0 if done else proc.returncode or 1),output
-    finally:
-        if proc.poll() is None: proc.terminate()
+
 
 def ready():
     check_stop()
-    if subprocess.run(['/usr/bin/pgrep','-x','Yuanshen'],stdout=subprocess.DEVNULL).returncode:
-        subprocess.run(['/usr/bin/open','-b','com.miHoYo.Yuanshen'],check=True)
-        time.sleep(8)
-    for _ in range(10):
-        code,details=stage('ready',130)
-        if not code: return
-        # PlayCover 冷启动时会短暂暴露未完成布局的窗口，只重试无输入的尺寸检查。
-        if code==3 or '游戏窗口分辨率不得小于' in details:
-            say('等待 PlayCover 窗口尺寸稳定')
-        elif code!=2:break
-        time.sleep(3)
-    sys.exit('未进入当前游戏，请检查前台窗口、登录状态和权限')
+    background.open()
+    say('后台键鼠与原神单窗口截图已连接')
+    if stage('ready')[0]:
+        sys.exit('原神未进入可执行状态，请检查登录、窗口和编队')
+
+
+def restore_party():
+    if not party_file.exists():return
+    if '执行 restoreparty' in rows:
+        sys.exit('原队恢复尚未核实，禁止重复提交出战')
+    say('正在核实并恢复原队')
+    if stage('restoreparty')[0] or party_file.exists():
+        sys.exit('原队恢复尚未核实，已保留切队记录')
 
 
 def finish(exit_game=True):
     if stage('endcheck',35)[0]:sys.exit('退出前场景未核实，保留现场')
-    if not exit_game:
-        say('按配置保留原神，已确认大世界')
-        return
-    script="""ObjC.import('AppKit')
-    var apps=$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.miHoYo.Yuanshen')
-    if(Number(apps.count)!==1) throw Error('窗口数量异常')
-    var app=apps.objectAtIndex(0)
-    if(!app.active || $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier!==app.processIdentifier)throw Error('原神不在前台')
-    if(!app.terminate)throw Error('未能请求正常退出')
-    """
-    subprocess.run(['/usr/bin/osascript','-l','JavaScript','-e',script],check=True,timeout=8)
-    for _ in range(40):
-        if subprocess.run(['/usr/bin/pgrep','-x','Yuanshen'],stdout=subprocess.DEVNULL).returncode==1:
-            say('已正常退出原神，进程已消失')
-            return
-        time.sleep(0.5)
-    sys.exit('原神仍在运行，无法确认退出')
+    restore_party()
+    background.close(retain=not exit_game)
+    if exit_game:say('已正常退出原神，进程已消失')
+    else:
+        say(gi_recovery.KEEP)
+        say('手动游玩请先退出后重新打开')
 
 
 def daily(tasks,exit_game=True):
@@ -167,10 +166,12 @@ def daily(tasks,exit_game=True):
     say('日常流程已结束，详见 '+log.name)
 
 def close_after_error():
+    if background is None or not background.started or background.closed or background.game.suspended:
+        return
     # 仍保留错误结果。仅使用只读的退出检查，绝不重试消费或领奖。
     if ('执行 endcheck' in rows or '已正常退出原神，进程已消失' in rows
             or (here/'logs/sea-pending.json').exists()
-            or any('按要求安全停止' in line or '游戏失焦或窗口变化' in line for line in rows)):
+            or any('按要求安全停止' in line or '游戏被切到前台或窗口变化' in line for line in rows)):
         return
     try:
         say('流程异常，检查能否安全退出')
@@ -179,9 +180,7 @@ def close_after_error():
         say('未通过安全退出核验，保留现场')
 
 def run_and_report(args):
-    if args==['--finish']:
-        finish()
-        return 0
+    global background
     modes={():{},('--resin',):{'resume':True},('--from-resin',):{'start':'resin'},
            ('--from-commission',):{'start':'commission'}}
     if tuple(args) not in modes:
@@ -198,15 +197,35 @@ def run_and_report(args):
         notify=profile['Notify']
         say('本轮顺序 '+' → '.join(gi_report.STAGES[name] for name,_ in tasks))
         should_close=profile['ExitGame']
+        background=DailyGI()
         daily(tasks,should_close)
     except SystemExit as exc:
         code=1
         say('运行中止 '+str(exc))
     except (Exception,KeyboardInterrupt) as exc:
         code=1
-        say('程序异常 '+type(exc).__name__)
-    if code and should_close:close_after_error()
+        say('程序异常 '+type(exc).__name__+' '+re.sub(r'\d{8,}','[已隐藏]',str(exc)[:180]))
     try:
+        if code and should_close:close_after_error()
+        if (code and background is not None and background.started and not background.closed
+                and not background.game.suspended and '执行 restoreparty' not in rows
+                and not (here/'logs/sea-pending.json').exists()):
+            restore_party()
+    except (Exception,KeyboardInterrupt,SystemExit) as exc:
+        say('收尾需要核实 '+str(exc)[:150])
+        code=1
+    finally:
+        if background is not None and not background.closed:
+            try:
+                # 归属不明、场景未核实或用户接管时只松键，绝不关闭用户自己打开的游戏。
+                background.close(retain=background.started)
+            except Exception as exc:
+                say('退出状态需要核实 '+str(exc)[:150])
+                code=1
+    try:
+        if party_file.exists():
+            say('原队恢复尚未核实，已保留切队记录')
+            code=1
         label=time.strftime('%m月%d日 %H:%M')
         text,error=gi_report.summary(rows,label,error=bool(code),resume=bool(args),
             pending=(here/'logs/sea-pending.json').exists())

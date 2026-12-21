@@ -161,7 +161,7 @@ public sealed class DailyClient
             using var doc = JsonDocument.Parse(text);
             bool Ok(string key) => doc.RootElement.TryGetProperty(key, out var prop) && prop.ValueKind == JsonValueKind.True;
             Health = (Ok("screen") && _engine.HasScreenCapturePermission ? "录屏已授权" : "需授权录屏")
-                + (Ok("ax") && _engine.HasAccessibilityPermission ? "  ·  辅助功能已授权" : "  ·  需授权辅助功能")
+                + (Ok("plugin") ? "  ·  后台键鼠就绪" : "  ·  检查双模式插件和游戏安装")
                 + (Ok("runner") ? "  ·  任务就绪" : "  ·  任务不可用")
                 + (Ok("qq") ? "  ·  QQ 已配置" : "  ·  QQ 未配置（可选）");
             if (doc.RootElement.TryGetProperty("error", out _)) Health = "无法检查环境，请核对一条龙运行环境和应用权限";
@@ -210,7 +210,7 @@ public sealed class DailyClient
             return;
         }
         _active = id;
-        Result = "正在执行一条龙  ·  " + id;
+        Result = "正在后台执行一条龙  ·  " + id;
         Changed?.Invoke();
         try
         {

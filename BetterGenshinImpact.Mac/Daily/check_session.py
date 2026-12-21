@@ -1,5 +1,5 @@
 """只读检查BetterGI 客户端所处图形会话，不截图、不发送任何键鼠事件。"""
-import json,ctypes
+import json
 import Quartz as q
 from AppKit import NSWorkspace,NSScreen
 s=q.CGSessionCopyCurrentDictionary() or {}
@@ -11,7 +11,6 @@ awake=[i for i in online if not q.CGDisplayIsAsleep(i)]
 compatible=any(q.CGDisplayIsActive(i) for i in awake)
 state=dict(unlocked=bool(s.get('kCGSSessionOnConsoleKey') and not s.get('CGSSessionScreenIsLocked',False)),
            asleep=bool(online) and not awake,compatible=compatible,
-           screen=bool(q.CGPreflightScreenCaptureAccess()),ax=bool(ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices").AXIsProcessTrusted()),
-           idle=int(q.CGEventSourceSecondsSinceLastEventType(q.kCGEventSourceStateCombinedSessionState,q.kCGAnyInputEventType)),
+           screen=bool(q.CGPreflightScreenCaptureAccess()),
            gi='com.miHoYo.Yuanshen' in apps)
 print(json.dumps(state))

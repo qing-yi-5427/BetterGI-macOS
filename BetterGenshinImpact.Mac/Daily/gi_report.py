@@ -8,7 +8,7 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 STAGES={'mail':'邮件','ready':'启动与登录','pot':'尘歌壶','guildtp':'蒙德传送','resin':'首领材料','domain':'自动秘境',
         'commission':'每日委托','guild':'派遣','guildclaim':'协会领奖及派遣','guildbonus':'协会领奖',
-        'pass':'纪行','endcheck':'退出游戏','recover':'恢复场景'}
+        'pass':'纪行','endcheck':'退出游戏','restoreparty':'恢复原队','recover':'恢复场景'}
 DELIVERY={25:'已关闭 QQ 推送',0:'QQ 已受理',20:'QQ 配置不可用或收件人变更',21:'QQ 令牌获取失败',
           22:'QQ 拒绝消息',23:'QQ 回执未确认',24:'QQ 发送程序不可用'}
 

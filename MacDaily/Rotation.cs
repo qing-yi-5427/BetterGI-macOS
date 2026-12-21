@@ -2,9 +2,13 @@ using BetterGenshinImpact.GameTask.AutoFight.Script;
 using OpenCvSharp;
 internal static partial class Lab {
  /// <summary>本地队伍策略。可选主攻位从 1 开始，侧闪时间以切人后的毫秒数计。</summary>
- sealed record TeamConfig(string[] Slots,string File,string Strategy,int MainSlot=0,int[] DodgeMs=null);
+ sealed record TeamConfig(string[] Slots,string File,string Strategy,int MainSlot=0,int[] DodgeMs=null,bool SwitchSavedParty=false);
+ /// <summary>每次实际出战前再次读取设置，避免配置在预览期间发生变化。</summary>
+ static string TeamFile=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+     "Library/Application Support/BetterGI-Daily/team.json");
+ /// <summary>只使用用户提供的队伍和策略。</summary>
  static readonly Lazy<TeamConfig> Team = new(()=>{
-    var file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Library/Application Support/BetterGI-Daily/team.json");
+    var file=TeamFile;
     var value=System.Text.Json.JsonSerializer.Deserialize<TeamConfig>(File.ReadAllText(file));
     Need(value!=null && value.Slots.Length==4 && value.Slots.Distinct().Count()==4 &&
          Path.GetFileName(value.File)==value.File && value.File.EndsWith(".txt"),"战斗配置无效");

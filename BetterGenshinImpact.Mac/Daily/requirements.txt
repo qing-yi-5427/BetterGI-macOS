@@ -2,3 +2,6 @@ pyobjc-framework-Cocoa
 pyobjc-framework-Quartz
 requests>=2.32
 PyYAML>=6
+
+numpy>=1.26,<3
+opencv-python-headless>=4.10,<5
