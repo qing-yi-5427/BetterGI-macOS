@@ -160,6 +160,12 @@ def prepare(folder,key,profile,tasks,rows,summary,notify,label=None):
             linked=(old in covered and item.get('window')==slot and item.get('profile')==profile['Id']
                     and (not item.get('exit') or EXIT in rows))
             if not linked and not matches(item,profile,tasks,rows,notify):continue
+            # 跨时段的故障只在本机归档，不改变新一轮标题，也不占用新一轮的推送。
+            if (item.get('window')!=slot or rollup.window(old,load(CONFIG/'client.json'))!=slot):
+                store(folder/(old+'.receipt.json'),dict(incident=old,retest=key,
+                      delivery='已归档，跨时段不通知',stages=item['stages']),True)
+                path.unlink(missing_ok=True)
+                continue
             if not re.fullmatch(r'\d{2}月\d{2}日 \d{2}:\d{2}',item['label']):continue
             receipt=folder/(old+'.receipt.json')
             record=dict(incident=old,retest=key,delivery='等待回执',stages=item['stages'])
@@ -210,13 +216,19 @@ def publish(record,text,error,profile,tasks,rows,label,notify):
             text,claims=prepare(folder,key,profile,tasks,rows,text,notify,label)
     except Exception:
         print('恢复记录读取失败，保留常规推送',flush=True)
+    if (notify or claims) and os.environ.get('BGI_REPORT_KEY')==key:
+        try:
+            from gi_digest import build
+            text=build(record.parent,key,rows,text,error,claims)
+        except Exception as exc:
+            print('图文生成失败，保留文字通知 '+type(exc).__name__,flush=True)
     delivery=(report.publish(text,error,record) if notify or claims else
               report.publish(text,error,record,sender=lambda _:25))
     try:
         if claims:
             finish(claims,delivery)
             print('恢复通知 '+report.DELIVERY[delivery],flush=True)
-        elif error or delivery not in (0,25):
+        if error or delivery not in (0,25):
             track(folder,key,profile,tasks,rows,label,delivery,error)
     except Exception:
         print('恢复记录写入失败，请核对本轮回执',flush=True)

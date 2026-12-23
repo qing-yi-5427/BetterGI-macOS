@@ -18,6 +18,7 @@ internal static partial class Lab {
       TrainingGuideRewardFailureBudgetEnabled=false, TrainingGuideFallbackDomainName="",
       TrainingGuideLowARAdaptationEnabled=false, AutoArtifactSalvage=false,AutoEat=false,
       RewardRecognitionEnabled=true,TargetItems=[],
+      RewardOpened=DomainOpened, RewardPage=DomainPage,
       // AutoDomainTask 的循环上限包含首次执行。只进一次流程，挑战次数仍由树脂预算限制。
       ReviveRetryCount=1,
       // PlayCover 横移时会带动镜头。短按并重新识别，不持续按住方向键。
@@ -162,6 +163,7 @@ internal static partial class Lab {
      if(live.owned<Goal){Console.WriteLine("秘境等待突破目标");return -1;}
      return live.resin;
    }
+   checkingRewardBalance=false;
    int before=ReadStock();
    var budget=Capacity(before,reserve,cap);
    if(budget==0){
@@ -175,6 +177,7 @@ internal static partial class Lab {
      var report=RunNativeDomain(p,input);
      var amount=report.Consumed.Original;
      Console.WriteLine($"秘境原生回执 {report.ClaimCount}次 消耗 {amount} 结算前 {before}");
+     checkingRewardBalance=true;
      var after=ReadStock();
      int recovered=after-before+amount;
      Need(after>=0&&recovered>=0&&recovered<=Math.Ceiling((DateTime.UtcNow-start).TotalMinutes/8),"秘境树脂差额未核实");

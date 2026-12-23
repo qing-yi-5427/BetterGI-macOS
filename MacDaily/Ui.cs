@@ -128,6 +128,7 @@ internal static partial class Lab {
      if(words.All(w=>s.Contains(w))||n==3){
        Cv2.ImWrite(root+"/ref/"+tag+".jpg",m);
        Need(words.All(w=>s.Contains(w)),tag+" 未匹配 "+string.Join("/",words)+" "+s[..Math.Min(s.Length,230)]);
+       PageProof(tag,s,m);
        Console.WriteLine("确认 "+tag+" "+string.Join("/",words));return s;
      }
      Thread.Sleep(620);
@@ -589,6 +590,7 @@ internal static partial class Lab {
         Find(s,"空白",out int rx,out int ry,350,400,610,520)){
        if(File.Exists(Path.Combine(root,"templates","Blessing90.jpg")))Icon("Blessing90",480,232,22,31,.90);
        else Need(blessing,"仅在已识别空月祝福后确认本次领取");
+       Proof(m,"blessing",new Rect(813,318,294,319));
        Cv2.ImWrite(root+"/ref/BlessingResult.jpg",m);
        receipt=true;Console.WriteLine("已确认原石结算 "+(Regex.IsMatch(s,@"\b90\b")?"90":"数量待看图"));
        T(rx,ry,1380);continue;

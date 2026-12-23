@@ -1,9 +1,9 @@
 {
   "title": "【原神一条龙 · {status}】{time}",
   "status": {
-    "ok": "本轮结束",
+    "ok": "正常",
     "error": "异常",
-    "resume": "续跑完成",
+    "resume": "正常",
     "resume_error": "续跑异常",
     "recovery": "已恢复",
     "blocked": "启动受阻"

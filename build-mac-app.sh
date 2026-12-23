@@ -53,6 +53,7 @@ if [ -n "$SAVED_CFG" ] && [ -f "$SAVED_CFG" ]; then
 fi
 cp "$ROOT_DIR/BetterGenshinImpact/Resources/Images/logo.png" "$RES_DIR/logo.png" 2>/dev/null || true
 mkdir -p "$RES_DIR/Daily"
+xcrun swiftc -O "$ROOT_DIR/BetterGenshinImpact.Mac/Daily/render_report.swift" -o "$MACOS_DIR/render_report"
 cp "$ROOT_DIR"/BetterGenshinImpact.Mac/Daily/*.py "$ROOT_DIR"/BetterGenshinImpact.Mac/Daily/{exception.txt,run.sh,requirements.txt,notify-defaults.json} "$RES_DIR/Daily/"
 mkdir -p "$RES_DIR/Daily/playcover_input"
 cp "$ROOT_DIR"/BetterGenshinImpact.Mac/Daily/playcover_input/{*.py,LICENSE.UnideskInput} "$RES_DIR/Daily/playcover_input/"

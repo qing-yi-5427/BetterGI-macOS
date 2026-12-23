@@ -1813,6 +1813,9 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
             var useRewardsForPlanning = _guidePlanning && GuideRewardRecognitionEnabled;
             var rewards = RewardResultRecognizer.Instance.RecognizeMultiPage(_runtime,
                 requireReliableCounts: useRewardsForPlanning,
+#if MACOS
+                onRewardPage: _taskParam.RewardPage,
+#endif
                 allowUnreliableCount: useRewardsForPlanning ? TrainingGuideRewardPolicy.IsCommonReward : null);
             if (useRewardsForPlanning)
                 _guideRoundRewards = new Dictionary<string, int>(rewards);
@@ -1853,6 +1856,11 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
             using var exitRegion = capture.Find(RecognitionAssets.Get("AutoFight", "Exit", capture));
             if (exitRegion.IsExist())
             {
+#if MACOS
+                // 在识别器初始化前留存第一屏。通知失败不能中止结算。
+                try { _taskParam.RewardOpened?.Invoke(capture.SrcMat); }
+                catch (Exception) { Logger.LogWarning("本场结算截图未保存"); }
+#endif
                 return true;
             }
             await _runtime.Delay(300, _ct);

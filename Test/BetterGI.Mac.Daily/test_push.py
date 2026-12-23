@@ -138,7 +138,7 @@ class PushTests(unittest.TestCase):
                     if name=='commission':return 0,'委托 1/4 待协会核对'
                     if name=='resin' and broken:return 11,'首领目标 测试'
                     return 0,''
-                ctx=dict(os=Mock(environ={}),json=json,here=here,sys=sys,time=__import__('time'),re=__import__('re'),pathlib=__import__('pathlib'),
+                ctx=dict(stamp='20240101-060000',os=Mock(environ={}),json=json,here=here,sys=sys,time=__import__('time'),re=__import__('re'),pathlib=__import__('pathlib'),
                     say=events.append,rows=events,log=Mock(),ready=lambda:None,stage=stage,
                     finish=lambda *_:events.append('已正常退出原神，进程已消失'),gi_report=report,gi_recovery=recovery)
                 bg=Mock(started=True,closed=False,game=Mock(suspended=False))

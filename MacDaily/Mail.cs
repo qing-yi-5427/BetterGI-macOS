@@ -48,6 +48,7 @@ internal static partial class Lab {
          Console.WriteLine("邮件附件此前已全部领取");return;
        }
        if(MailObtained(ReadStrip(frame,640,100,640,340),ReadStrip(frame,640,666,640,374))){
+         MailProof(frame);
          K("ESCAPE",1100);
          using var after=Shot();
          Need(IsInbox(ReadStrip(after,0,0,1920,103)),"已见邮件奖励，未确认返回邮箱");

@@ -215,7 +215,7 @@ def probe():
         plugin=ready and sp.run(
             [PYTHON,'-B','-c','from playcover_input.installed import Installed; Installed().prepare()'],
             env=ENV,cwd=DAILY,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=60).returncode==0
-        test='import qq_send as q; q.config(q.CONFIG,q.PIN)'
+        test='import os,qq_send as q,gi_digest as d; q.config(q.CONFIG,q.PIN); raise SystemExit(0 if os.access(d.RENDERER,os.X_OK) else 1)'
         qq=sp.run([PYTHON,'-B','-c',test],env=ENV,cwd=DAILY,stdout=sp.DEVNULL,
                   stderr=sp.DEVNULL,timeout=12).returncode==0
         result=dict(at=now().isoformat(),screen=state['screen'],plugin=plugin,runner=ready,qq=qq,

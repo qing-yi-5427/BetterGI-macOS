@@ -195,6 +195,7 @@ def run_and_report(args):
         os.environ['BGI_FLOW']=json.dumps(profile,ensure_ascii=False,separators=(',',':'))
         tasks=flow_plan.compile_flow(profile,**modes[tuple(args)])
         notify=profile['Notify']
+        if notify:os.environ['BGI_REPORT_KEY']=stamp
         say('本轮顺序 '+' → '.join(gi_report.STAGES[name] for name,_ in tasks))
         should_close=profile['ExitGame']
         background=DailyGI()

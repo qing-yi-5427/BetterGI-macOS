@@ -66,6 +66,10 @@ public class AutoDomainParam : BaseTaskParam
     public int DomainRoundNum { get; set; }
 
 #if MACOS
+    /// <summary>只在已确认的结算页同步读取截图。调用方不能保留 Mat 或操作游戏。</summary>
+    [JsonIgnore] public Action<OpenCvSharp.Mat>? RewardOpened { get; set; }
+    /// <summary>通知专用，传递原始数量和翻页去重后的物品，不使用未知数量的默认值。</summary>
+    [JsonIgnore] public Action<OpenCvSharp.Mat, int, Dictionary<string,int>>? RewardPage { get; set; }
     /// <summary>主仓确认没有后续培养目标后才允许调用外层备选任务。</summary>
     [JsonIgnore] public bool GuideFinished { get; set; }
     /// <summary>限制提升指南可执行的天赋来源，未指定时保持上游行为。</summary>

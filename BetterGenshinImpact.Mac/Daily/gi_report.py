@@ -13,7 +13,7 @@ STAGES={'domaincheck':'秘境余额复核','mail':'邮件','ready':'启动与登
 DELIVERY={25:'已关闭 QQ 推送',0:'QQ 已受理',20:'QQ 配置不可用或收件人变更',21:'QQ 令牌获取失败',
           22:'QQ 拒绝消息',23:'QQ 回执未确认',24:'QQ 发送程序不可用'}
 
-def summary(rows, label, error=False, resume=False, pending=False, *, previous=(), inferred=0, incomplete=False):
+def summary(rows, label, error=False, resume=False, pending=False, *, previous=(), inferred=0, incomplete=False, model=None):
     # 历史段只影响累计收益。异常、任务阶段、退出和待核实状态始终以当前段为准。
     current=rows
     rows=[*previous,*current]
@@ -75,6 +75,7 @@ def summary(rows, label, error=False, resume=False, pending=False, *, previous=(
     unresolved=in_flight or (current_domain and error and not verified_now and not has('秘境可用树脂不足20') and not has('秘境等待突破目标'))
     total=40*len(paid)+spent
     reviews=values(r'秘境余额实机复核通过 (\d{1,3}) 到 (\d{1,3}) 未发起挑战')
+    confirmed_cost=total
     if unresolved:
         error=True
         if len(receipt)>verified_now:
@@ -158,14 +159,27 @@ def summary(rows, label, error=False, resume=False, pending=False, *, previous=(
         add('issue',stage=stage)
     add('exit_ok' if exited else 'exit_keep' if kept else 'exit_pending')
     status=('resume_error' if error else 'resume') if resume else ('error' if error else 'ok')
+    if model is not None:
+        valid=not (unresolved or uncertain or incomplete)
+        remaining=int(reviews[-1][1]) if reviews else int(balances[-1][0]) if balances and valid else None
+        model.update(groups=notice.items,footer=notice.footer,status=status,hidden=set(notice.config['hidden']),
+                     cost=confirmed_cost,before=int(balances[0][0]) if balances else None,left=remaining,
+                     partial=not valid,domain=spent,boss=40*len(paid),rounds=sum(int(n) for _,n,_ in domains),
+                     inferred=inferred,restored=any(s in current for s in ('已核实恢复原队','已通过大世界四个头像核实恢复原队')))
     return notice.render(status,label),error
 
 def deliver(text):
     python=Path.home()/'Library/Application Support/BetterGI-Daily/venv/bin/python'
     try:
-        result=subprocess.run([str(python),'-I',str(HERE/'qq_send.py')],input=text,
+        args=[str(python),'-I',str(HERE/'qq_send.py')]
+        if getattr(text,'markdown',None):
+            import base64
+            args.append('--report')
+            text=json.dumps(dict(caption=str(text),markdown=text.markdown,
+                picture=base64.b64encode(text.picture).decode('ascii') if text.picture else None),ensure_ascii=False)
+        result=subprocess.run(args,input=text,
                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                   text=True,timeout=42,check=False)
+                   text=True,timeout=75,check=False)
         return result.returncode if result.returncode in DELIVERY else 24
     except subprocess.TimeoutExpired:
         return 23
@@ -173,10 +187,12 @@ def deliver(text):
         return 24
 
 def publish(text,error,record,sender=deliver):
-    # 同一轮只投递一次。中途断电或回执不确定时保留待核实状态。
+    # 同一轮只发一份文字和一张可选拼图。中途断电或回执不确定时保留待核实状态。
     def save(status,mode):
         with record.open(mode,encoding='utf-8') as f:
-            json.dump(dict(exception=error,delivery=status,summary=text),f,ensure_ascii=False,indent=2)
+            data=dict(exception=error,delivery=status,summary=str(text))
+            if hasattr(text,'markdown'):data.update(markdown=text.markdown,has_image=bool(text.picture))
+            json.dump(data,f,ensure_ascii=False,indent=2)
             f.flush()
             os.fsync(f.fileno())
     save('等待回执','x')

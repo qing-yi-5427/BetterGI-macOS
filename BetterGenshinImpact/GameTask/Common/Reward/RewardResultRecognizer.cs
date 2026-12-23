@@ -68,7 +68,11 @@ public class RewardResultRecognizer
     /// <param name="allowUnreliableCount">严格模式下允许忽略数量失败的奖励；默认无例外。识别成功的数量仍计入汇总。</param>
     /// <returns>奖励名称到总数量的映射。</returns>
     public Dictionary<string, int> RecognizeMultiPage(GameRuntime runtime, int maxPages = 3, bool requireReliableCounts = false,
-        Func<string, bool>? allowUnreliableCount = null)
+        Func<string, bool>? allowUnreliableCount = null
+#if MACOS
+        , Action<Mat, int, Dictionary<string,int>>? onRewardPage = null
+#endif
+        )
     {
         if (!IsSupportedRewardResolution(runtime))
         {
@@ -153,6 +157,20 @@ public class RewardResultRecognizer
                 ? currentPageRewards.Skip(duplicateCount).ToList()
                 : currentPageRewards;
 
+#if MACOS
+            // 复用主流程的翻页判重，直接读取卡片原始数量，跳过猜测值。
+            if (onRewardPage != null)
+            {
+                try
+                {
+                    var observed = pageResult.Rewards.Where(r => !string.IsNullOrEmpty(r.Name))
+                        .Skip(duplicateCount).Where(r => r.Count > 0)
+                        .GroupBy(r => r.Name!).ToDictionary(g => g.Key, g => g.Sum(r => r.Count));
+                    onRewardPage(screen.SrcMat, currentPage, observed);
+                }
+                catch (Exception) { _logger.LogWarning("本页奖励通知未保存"); }
+            }
+#endif
             if (newRewards.Count > 0)
             {
                 allRewards.AddRange(requireReliableCounts
