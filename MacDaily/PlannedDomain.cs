@@ -21,6 +21,7 @@ internal static partial class Lab {
       // AutoDomainTask 的循环上限包含首次执行。只进一次流程，挑战次数仍由树脂预算限制。
       ReviveRetryCount=1,
       // PlayCover 横移时会带动镜头。短按并重新识别，不持续按住方向键。
+      OnRewardPrompt=n=>Console.WriteLine($"秘境交互 石化古树，本段已记账 {n} 次"),
       ShortMovement=true,LeftRightMoveTimes=1,
       ResinUsage=new ResinUsage{Mode=ResinUsageMode.RunCount,RunCount=count,
          Allowed=new(){Original=true},OriginalTier=OriginalResinTier.Only20}
@@ -172,8 +173,9 @@ internal static partial class Lab {
      if(target.Mode=="artifact")Route(Artifact(target.Domain));
      var start=DateTime.UtcNow;
      var report=RunNativeDomain(p,input);
-     var after=ReadStock();
      var amount=report.Consumed.Original;
+     Console.WriteLine($"秘境原生回执 {report.ClaimCount}次 消耗 {amount} 结算前 {before}");
+     var after=ReadStock();
      int recovered=after-before+amount;
      Need(after>=0&&recovered>=0&&recovered<=Math.Ceiling((DateTime.UtcNow-start).TotalMinutes/8),"秘境树脂差额未核实");
      string kind=target.Mode switch{"talent"=>"天赋","artifact"=>"圣遗物","guide"=>"培养","stock"=>"材料",_=>"指定"};

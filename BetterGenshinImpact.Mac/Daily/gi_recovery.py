@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 import gi_report as report
+import gi_rollup as rollup
 
 CONFIG = Path.home()/'Library/Application Support/BetterGI-Daily'
 EXIT = '已正常退出原神，进程已消失'
@@ -46,6 +47,8 @@ def track(folder,key,profile,tasks,rows,label,delivery,error):
     if any('按要求安全停止' in row for row in rows):
         return
     failed=failures(rows) if error else []
+    if '原队恢复尚未核实，已保留切队记录' in rows and 'restoreparty' not in failed:
+        failed.append('restoreparty')
     if delivery not in (0,25):
         failed.append('push')
     if not failed:
@@ -65,7 +68,24 @@ def track(folder,key,profile,tasks,rows,label,delivery,error):
     folder.mkdir(mode=0o700,parents=True,exist_ok=True)
     path=folder/(key+'.pending.json')
     if not path.exists() and not (folder/(key+'.receipt.json')).exists():
+        slot=rollup.window(key,load(CONFIG/'client.json'))
+        # 本次可能修复了上一阶段、却又在后续任务中断。记录已实测的关联，
+        # 等本次故障也被成功复测后，再一起结清，不提前发送恢复通知。
+        covered=[]
+        if error and '阶段完成 endcheck' in rows and (EXIT in rows or KEEP in rows):
+            for old_path in folder.glob('*.pending.json'):
+                old=old_path.name.split('.')[0]
+                if not KEY.fullmatch(old) or old>=key or (folder/(old+'.receipt.json')).exists():
+                    continue
+                item=load(old_path)
+                try:
+                    if (item.get('window')==slot and not set(failed).intersection(item['stages'])
+                            and matches(item,profile,tasks,rows,False)):
+                        covered.append(old)
+                except (TypeError,KeyError,ValueError):
+                    continue
         store(path,dict(profile=profile['Id'],stages=failed,ids=ids,kind=kind,label=label,
+                        window=slot,covered=covered,events=rollup.snapshot(rows),
                         exit=bool(profile.get('ExitGame'))),True)
 
 def matches(item,profile,tasks,rows,notify):
@@ -89,7 +109,9 @@ def matches(item,profile,tasks,rows,notify):
     if kind in ('payment','fight'):
         return any(r.startswith(('已验证 原粹树脂 -40 ','已从最新库存核实上次中断的首领结算')) for r in rows)
     if kind=='domain':
-        return any(r.startswith('已核实秘境 ') for r in rows)
+        # 只读复核、跳过、零次或没有实际结算的回执不能代替一次真实复测。
+        return any(int(m[1])>0 and int(m[2])==20*int(m[1]) for row in rows
+                   if (m:=re.fullmatch(r'已核实秘境 (?:天赋|圣遗物|培养|材料|指定) (\d{1,2})次 消耗 (\d{1,3})',row)))
     return kind=='normal'
 
 def saved_notify(profile):
@@ -107,32 +129,37 @@ def skipped_launches(folder,key,profile):
         if not marker<=orig<key or (folder/(orig+'.receipt.json')).exists():continue
         run=load(path)
         if run.get('slot')!=slot or run.get('state')!='skipped' or not run.get('ended'):continue
-        if run.get('issue') not in ('显示器未唤醒','需要本人解锁','没有可用的活动显示区域','未找到实体显示器','未找到可容纳游戏窗口的 2 倍缩放显示器',
+        if run.get('issue') not in ('显示器未唤醒','需要本人解锁','系统仍报告会话锁定，未能确认桌面可用','没有可用的本机登录会话',
+                '没有可用的活动显示区域','未找到实体显示器','未找到可容纳游戏窗口的 2 倍缩放显示器',
                 'BetterGI 缺少辅助功能或录屏权限','BetterGI 缺少录屏权限','执行器或 Python 运行环境不可用','无法确认会话或其他游戏状态'):
             continue
         try:label=dt.datetime.strptime(slot,'%Y%m%d-%H%M').strftime('%m月%d日 %H:%M')
         except ValueError:continue
         track(folder,orig,profile,[],['未完成阶段 ready'],label,0,True)
 
-def prepare(folder,key,profile,tasks,rows,summary,notify):
+def prepare(folder,key,profile,tasks,rows,summary,notify,label=None):
     # 维护复测可静默普通日报。只有原方案仍允许 QQ 才可单独发送恢复回执。
     if not KEY.fullmatch(key) or not folder.is_dir() or not profile.get('Id'):
         return summary,[]
     if not notify and (os.environ.get('BGI_CLIENT_RUN') or not saved_notify(profile)):
         return summary,[]
-    if ((folder.parent/'sea-pending.json').exists() or (folder.parent/'party-return.json').exists()
-            or not (EXIT in rows or KEEP in rows)):
+    if (folder.parent/'sea-pending.json').exists() or (folder.parent/'party-return.json').exists() or not (EXIT in rows or KEEP in rows):
         return summary,[]
     if '阶段完成 endcheck' not in rows or not any(r.startswith('日常流程已结束，') for r in rows) or events(rows,'未完成阶段 '):
         return summary,[]
     if notify and '阶段完成 ready' in rows:skipped_launches(folder,key,profile)
     claims=[]
-    for path in sorted(folder.glob('*.pending.json')):
+    # 从最后一个成功复测的中断往前追溯，已占用的回执不能用于继续追溯。
+    covered=set()
+    slot=rollup.window(key,load(CONFIG/'client.json'))
+    for path in sorted(folder.glob('*.pending.json'),reverse=True):
         old=path.name.split('.')[0]
         if not KEY.fullmatch(old) or old>=key:continue
         item=load(path)
         try:
-            if not matches(item,profile,tasks,rows,notify):continue
+            linked=(old in covered and item.get('window')==slot and item.get('profile')==profile['Id']
+                    and (not item.get('exit') or EXIT in rows))
+            if not linked and not matches(item,profile,tasks,rows,notify):continue
             if not re.fullmatch(r'\d{2}月\d{2}日 \d{2}:\d{2}',item['label']):continue
             receipt=folder/(old+'.receipt.json')
             record=dict(incident=old,retest=key,delivery='等待回执',stages=item['stages'])
@@ -140,19 +167,33 @@ def prepare(folder,key,profile,tasks,rows,summary,notify):
         except (OSError,ValueError,TypeError,KeyError):
             continue
         claims.append((path,receipt,record,item))
+        links=item.get('covered')
+        if item.get('window')==slot and isinstance(links,list):
+            covered.update(k for k in links if isinstance(k,str) and KEY.fullmatch(k) and k<old)
+    claims.reverse()
     if not claims:return summary,[]
+    # 只有已经通过原复测门槛、独占回执的事件才能计入。只读复测不会消费日常奖励。
+    try:
+        history=[(record['incident'],item['events']) for _,_,record,item in claims
+                 if item.get('window')==slot and isinstance(item.get('events'),list)]
+        previous,inferred,incomplete=rollup.combine(history,key,rows)
+        if previous or incomplete:
+            summary,_=report.summary(rows,label or summary.split('】',1)[-1].splitlines()[0],
+                                     previous=previous,inferred=inferred,incomplete=incomplete)
+    except (TypeError,ValueError,KeyError,IndexError):
+        print('历史统计无法核对，保留本次结果',flush=True)
     stages=list(dict.fromkeys(stage for _,_,record,_ in claims for stage in record['stages']))
     labels='、'.join(NAMES[k] for k in stages)
     first=claims[0][3]['label']
-    when=first if len(claims)==1 else first+' 起的 '+str(len(claims))+' 次'
-    headline='【原神一条龙 · 已恢复】'+summary.split('】',1)[-1].splitlines()[0]
-    detail=when+' 异常复测通过 · '+labels
+    form=report.Notice()
+    when=first if len(claims)==1 else form.line('recovery_many',since=first,count=len(claims))
+    headline=form.title('recovery',label or summary.split('】',1)[-1].splitlines()[0])
+    details=[form.line('recovery',when=when,tasks=labels)]
     if any(item['kind']=='stock' for _,_,_,item in claims):
-        detail+='\n已核实角色等级和突破状态'
+        details.append(form.line('recovery_stock'))
     if 'domain' in stages and '秘境可用树脂不足20' in rows:
-        detail+='\n自动秘境前置检查通过，未进入战斗'
-    body='\n'.join(line for line in summary.splitlines()[1:] if not line.startswith('本轮顺序 '))
-    return headline+'\n'+detail+'\n'+body,claims
+        details.append(form.line('recovery_short'))
+    return '\n'.join([headline,*details,*summary.splitlines()[1:]]),claims
 
 def finish(claims,delivery):
     for pending,receipt,record,_ in claims:
@@ -166,7 +207,7 @@ def publish(record,text,error,profile,tasks,rows,label,notify):
     claims=[]
     try:
         if not error:
-            text,claims=prepare(folder,key,profile,tasks,rows,text,notify)
+            text,claims=prepare(folder,key,profile,tasks,rows,text,notify,label)
     except Exception:
         print('恢复记录读取失败，保留常规推送',flush=True)
     delivery=(report.publish(text,error,record) if notify or claims else

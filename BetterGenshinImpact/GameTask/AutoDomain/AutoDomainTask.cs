@@ -499,6 +499,9 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
 
             // 5. 快速领取奖励并判断是否有下一轮
             Logger.LogInformation("自动秘境：{Text}", "5. 领取奖励");
+#if MACOS
+            _taskParam.OnRewardPrompt?.Invoke(_selector.ClaimCount);
+#endif
             if (!await GettingTreasure())
             {
                 if (_guidePlanning && _guideNextAction == GuideNextAction.AdvancePlan)

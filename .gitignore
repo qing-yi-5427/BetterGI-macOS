@@ -99,6 +99,7 @@ MacNative/*.dylib
 /BetterGenshinImpact.Mac/Daily/*.jpg
 /BetterGenshinImpact.Mac/Daily/*.png
 /BetterGenshinImpact.Mac/Daily/*.json
+!/BetterGenshinImpact.Mac/Daily/notify-defaults.json
 /BetterGenshinImpact.Mac/Daily/*.log
 /BetterGenshinImpact.Mac/Daily/*.yaml
 /BetterGenshinImpact.Mac/Daily/*.lock

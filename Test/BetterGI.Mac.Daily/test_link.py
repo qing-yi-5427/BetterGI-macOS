@@ -12,7 +12,7 @@ class Link(unittest.TestCase):
             with self.subTest(mode=mode),tempfile.TemporaryDirectory() as folder:
                 p=Path(folder)
                 (p/'logs').mkdir()
-                for f in ['supervisor.py','gi_report.py','gi_recovery.py','flow_plan.py']:shutil.copy(clock.DAILY/f,p/f)
+                for f in ['supervisor.py','gi_report.py','gi_recovery.py','gi_rollup.py','report_templates.py','notify-defaults.json','flow_plan.py']:shutil.copy(clock.DAILY/f,p/f)
                 shutil.copytree(clock.DAILY/'playcover_input', p/'playcover_input')
                 (p/'supervisor.py').rename(p/'simulated_supervisor.py')
                 entry=p/'supervisor.py'

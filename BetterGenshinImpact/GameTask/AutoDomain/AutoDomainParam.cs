@@ -177,6 +177,11 @@ public class AutoDomainParam : BaseTaskParam
     /// </summary>
     public bool ShortMovement { get; set; } = false;
 
+#if MACOS
+    /// <summary>记录进入领奖流程前的计数，供中断后复核通知使用。</summary>
+    [JsonIgnore] public System.Action<int>? OnRewardPrompt { get; set; }
+#endif
+
     /// <summary>
     /// 走向钥匙或石化古树时是否只步行不冲刺。对应 <see cref="AutoDomainConfig.WalkToF"/>。
     /// </summary>

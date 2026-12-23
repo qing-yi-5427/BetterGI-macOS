@@ -18,7 +18,7 @@ class PushTests(unittest.TestCase):
           '执行 domain','原粹树脂 10/200','已核实角色无需突破 测试角色','秘境可用树脂不足20',
           '已正常退出原神，进程已消失'],'晚间')
         self.assertFalse(error)
-        self.assertEqual(text.count('已无需突破'),1)
+        self.assertNotIn('已无需突破',text)
         self.assertIn('消耗 0，剩余 10/200',text)
         self.assertIn('不足 20',text)
     def test_mail(self):
