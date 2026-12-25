@@ -46,11 +46,13 @@ def check_stop():
 def stage(name,limit=95,options=None):
     check_stop()
     if name in ("guild","guildhere","hereclaim","guildclaim","guildbonus"):limit=330
-    if name in ('resin','domain'):limit=2200
+    if name in ('resin','domain','burst'):limit=2200
     if name in ('ready','restoreparty'):limit=305
     say('执行 '+name)
     if background is None:raise RuntimeError('后台通道未就绪')
     env=flow_plan.worker_env(options) if options else os.environ.copy()
+    if name=='recover' and options and (options.get('DomainPlan') or {}).get('PrioritizeStygianBurst'):
+        env['BGI_BURST_RECOVERY']='1'
     with background.worker(name,env) as proc:
         # macOS 偶发 ONNX 退出等待。仅在子任务报告完成并释放按键后缩短等待。
         lines=queue.Queue()
@@ -137,10 +139,27 @@ def daily(tasks,exit_game=True):
                 if stage('recover',40)[0]:sys.exit('本轮未完成 '+action)
         return code,detail
 
+    from flow_plan import priority_task, burst_outcome
+    priority=priority_task(tasks)
+    paused=False
     for i,(action,options) in enumerate(tasks):
         if combined:
             combined=False
             continue
+        if action in ('resin','domain'):
+            if priority is not None:
+                active_plan,priority=priority,None
+                code,detail=stage('burst',options=active_plan)
+                try:
+                    paused=burst_outcome(code,detail)
+                except RuntimeError:
+                    # 只尝试恢复世界和非消费日常。扣费不明时不重试活动，也不执行其他刷本任务。
+                    paused=True
+                    missed.append('burst')
+                    if stage('recover',40,options=active_plan)[0]:
+                        say('未完成阶段 burst')
+                        sys.exit('幽境危战未能安全回到大世界')
+            if paused:continue
         if action=='domain' and 'resin' in missed:
             missed.append('domain')
             continue

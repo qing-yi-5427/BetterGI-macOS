@@ -53,3 +53,22 @@ def worker_env(options):
     for name in (*FLAGS,'AutoBossRunCount','MinResinToKeep'):
         env['BGI_'+name]=str(int(options[name]))
     return env
+
+
+def priority_task(tasks):
+    """按已选起点和启用状态查找首个活动配置。只读复核、仅首领补跑不会擅自增加任务。"""
+    for action,options in tasks:
+        if action!='domain':continue
+        plan=options.get('DomainPlan') or {}
+        if plan.get('PrioritizeStygianBurst') is True:
+            return options
+    return None
+
+def burst_outcome(code,detail):
+    """活动只跑一次。缺回执或出现互相矛盾的信号时禁止消费其他树脂。"""
+    rows=detail.splitlines()
+    pause='本轮暂停培养' in rows
+    resume='非紊乱爆发期，按原计划执行' in rows
+    if code or '阶段完成 burst' not in rows or pause==resume:
+        raise RuntimeError('幽境危战状态或结算未核实')
+    return pause

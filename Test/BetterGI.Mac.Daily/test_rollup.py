@@ -80,6 +80,46 @@ class RollupTest(unittest.TestCase):
                 self.assertEqual(n,0)
                 self.assertTrue(unknown)
 
+    def test_mixed_rollup(self):
+        for n,cost in [(1,40),(2,60),(3,100)]:
+            old=['执行 domain',f'原粹树脂 {70+cost}/200','秘境目标 测试秘境',
+                 f'秘境原生回执 {n}次 消耗 {cost} 结算前 {70+cost}']
+            prior,inferred,unknown=rollup.combine([('20240106-080000',old)],'20240106-080620',self.after)
+            self.assertFalse(unknown)
+            self.assertEqual(inferred,n)
+            self.assertIn(f'推算秘境 天赋 {n}次 消耗 {cost}',prior)
+            prior,inferred,unknown=rollup.combine([('20240106-080000',old+[f'已核实秘境 天赋 {n}次 消耗 {cost}'])],
+                                                  '20240106-080620',self.after)
+            self.assertFalse(unknown)
+            self.assertEqual(inferred,0)
+            model={}
+            report.summary(self.after,'测试',previous=prior,model=model)
+            self.assertEqual((model['cost'],model['rounds']),(cost+60,n+3))
+
+    def test_ambiguous_tree(self):
+        old=['执行 domain','原粹树脂 110/200','秘境目标 测试秘境','秘境交互 石化古树，本段已记账 1 次']
+        _,n,unknown=rollup.combine([('20240106-080000',old)],'20240106-080620',self.after)
+        self.assertEqual(n,0)
+        self.assertTrue(unknown)
+
+    def test_invalid_cost(self):
+        for n,cost in [(1,60),(2,20),(2,50),(0,40),(10,400)]:
+            self.assertFalse(rollup.valid_cost(n,cost))
+            model={}
+            _,bad=report.summary([f'已核实秘境 天赋 {n}次 消耗 {cost}',recovery.EXIT],'测试',model=model)
+            self.assertTrue(bad)
+            self.assertEqual(model['cost'],0)
+
+    def test_tier_only_needs_corroboration(self):
+        old=['执行 domain','原粹树脂 110/200','秘境目标 测试秘境','秘境领奖档位 1次 40点']
+        prior,n,unknown=rollup.combine([('20240106-080000',old)],'20240106-080620',self.after)
+        self.assertEqual(n,1)
+        self.assertIn('推算秘境 天赋 1次 消耗 40',prior)
+        for case in [old+['秘境原生回执 2次 消耗 40 结算前 110'],old+['秘境领奖档位 1次 20点'],old[:-1]+['秘境领奖档位 1次 20点']]:
+            _,n,unknown=rollup.combine([('20240106-080000',case)],'20240106-080620',self.after)
+            self.assertTrue(unknown)
+            self.assertEqual(n,0)
+
     def test_bad_receipt(self):
         self.incident('20240106-080000',self.before+['秘境原生回执 1次 消耗 40 结算前 90'])
         msg,_=self.recover()

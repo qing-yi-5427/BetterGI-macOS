@@ -60,6 +60,7 @@ internal static partial class Lab {
    try{
      switch(step){
        case "resin":Resin(input);break;
+       case "burst":PlannedBurst(input);break;
        case "domain":PlannedDomain(input);break;
        case "loot":Loot();break;
        case "heal":Heal();break;
@@ -624,6 +625,7 @@ internal static partial class Lab {
    for(int i=0;i<6;i++){
      using var im=Shot();var s=Read(im);
      if(MainUI()&&Hud(s))return;
+     if(Environment.GetEnvironmentVariable("BGI_BURST_RECOVERY")=="1" && TryLeaveBurst(s))continue;
      if(s.Contains("确认") && s.Contains("取消"))break;
      if(Bv.WhichGameUi(game)==GameUiCategory.Talk && s.Contains("阿圆")){Goodbye("阿圆");return;}
      if(Bv.WhichGameUi(game)==GameUiCategory.Talk && s.Contains("凯瑟琳")){Goodbye("凯瑟琳");return;}

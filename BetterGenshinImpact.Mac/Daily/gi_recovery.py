@@ -12,7 +12,7 @@ EXIT = '已正常退出原神，进程已消失'
 KEEP = '按配置保留原神，已确认大世界'
 KEY = re.compile(r'[0-9]{8}-[0-9]{6}')
 NAMES = dict(report.STAGES, push='QQ 推送')
-AUX = {'guildclaim':'guild','guildbonus':'commission','guildtp':'pot'}
+AUX = {'burst':'domain','guildclaim':'guild','guildbonus':'commission','guildtp':'pot'}
 
 def load(path):
     try:
@@ -63,6 +63,8 @@ def track(folder,key,profile,tasks,rows,label,delivery,error):
         kind='payment'
     elif any(r.startswith('首领目标 ') for r in rows) and 'resin' in failed:
         kind='fight'
+    elif 'burst' in failed:
+        kind='burst'
     elif 'domain' in failed:
         kind='domain'
     folder.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -108,9 +110,12 @@ def matches(item,profile,tasks,rows,notify):
                    re.fullmatch(r'原粹树脂 \d+/200，.+ · .+ \d+/\d+',r) for r in rows)
     if kind in ('payment','fight'):
         return any(r.startswith(('已验证 原粹树脂 -40 ','已从最新库存核实上次中断的首领结算')) for r in rows)
+    if kind=='burst':
+        return any(rollup.valid_cost(int(m[1]),int(m[2])) for row in rows
+                   if (m:=re.fullmatch(r'已核实秘境 幽境危战 (\d{1,2})次 消耗 (\d{1,3})',row)))
     if kind=='domain':
         # 只读复核、跳过、零次或没有实际结算的回执不能代替一次真实复测。
-        return any(int(m[1])>0 and int(m[2])==20*int(m[1]) for row in rows
+        return any(rollup.valid_cost(int(m[1]),int(m[2])) for row in rows
                    if (m:=re.fullmatch(r'已核实秘境 (?:天赋|圣遗物|培养|材料|指定) (\d{1,2})次 消耗 (\d{1,3})',row)))
     return kind=='normal'
 

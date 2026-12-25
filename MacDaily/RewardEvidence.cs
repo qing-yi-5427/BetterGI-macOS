@@ -98,7 +98,9 @@ internal static partial class Lab {
  static void PageProof(string tag,string s,Mat m){
    if(!ReportEnabled)return;
    try{
-     if((tag is "Domains" or "BudgetDomains" or "BudgetRetry")&&HandbookBalance(s)>=0)
+     if(tag.StartsWith("EventBudget")&&HandbookBalance(s)>=0)
+       Proof(m,"eventbefore",new Rect(1321,185,211,69));
+     if((tag=="Domains"||tag.StartsWith("BudgetDomains"))&&HandbookBalance(s)>=0)
        Proof(m,checkingRewardBalance?"after":"before",new Rect(1321,185,211,69));
      if((tag=="Daily"||tag=="DailyChecked"||tag.StartsWith("DailyReview"))&&s.Contains("每日委托奖励"))
        Proof(m,"progress",new Rect(382,327,350,117));

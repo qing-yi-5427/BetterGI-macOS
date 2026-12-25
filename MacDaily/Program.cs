@@ -109,6 +109,7 @@ internal static partial class Lab {
   try {
    // 离线检查不连接游戏、不发送按键，也不读用户队伍。
    if(args is ["--self-test"]){
+     TestDailyTiers();
      TestViewport();
      MailTest();
      Need(Capacity(39,20,0)==0 && Capacity(200,0,2)==2, "树脂保留量校验失败");

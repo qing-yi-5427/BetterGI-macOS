@@ -21,6 +21,8 @@
     "boss_satisfied": "{character} · {material} 已满足需求",
     "boss_stock": "{character} · {material}{delta}，{owned}/{goal}",
     "domain_target": "秘境目标 {target}",
+    "domain_burst": "幽境危战 · 困难 {count} 场，消耗 {cost} 树脂，本轮暂停培养",
+    "domain_burst_failed": "幽境危战未核实，已暂停后续树脂任务",
     "domain_verified": "{kind}秘境 {count} 次，消耗 {cost} 树脂",
     "domain_short": "秘境可用树脂不足 20，已跳过",
     "domain_wait": "秘境等待前置材料达标",

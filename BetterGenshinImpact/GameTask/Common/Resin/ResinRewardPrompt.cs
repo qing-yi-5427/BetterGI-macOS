@@ -81,7 +81,7 @@ public static class ResinRewardPrompt
         return PressUseResin(runtime, regions, kind, logger, logPrefix, ct, culture);
     }
 
-    /// <summary>在已识别的弹框文字中点击同行“使用”；保留原双击间隔，并等待游戏响应后再由调用方识图。</summary>
+    /// <summary>在已识别的弹框文字中点击同行“使用”，等待游戏响应后再由调用方识图。</summary>
     public static (bool success, int originalSpent) PressUseResin(GameRuntime runtime, IReadOnlyList<Region> regions,
         ResinKind kind, ILogger logger, string logPrefix, CancellationToken ct, CultureInfo culture)
     {
@@ -92,14 +92,55 @@ public static class ResinRewardPrompt
             return (false, 0);
         }
         var spent = GetResinNum(new Region { Text = row.Text }, kind, logger, logPrefix);
-        // 解决水龙王按下左键后没松开，然后后续点击按下就没反应了。使用双击。
+        // PlayCover 在扣除树脂后会立即锁定视角，禁止再点击上一帧的按钮。
         row.Button.Click();
         runtime.Sleep(60, ct);
-        row.Button.Click();
-        runtime.Sleep(60, ct);
+        if (!OperatingSystem.IsMacOS())
+        {
+            row.Button.Click();
+            runtime.Sleep(60, ct);
+        }
         logger.LogInformation("{LogPrefix}：使用 {ResinName}，消耗：{Num}", logPrefix, ResinUsageText.DisplayName(kind), kind == ResinKind.Original ? spent : 1);
         return (true, spent);
     }
+
+#if MACOS
+    /// <summary>一条龙拒绝缺失、冲突或无法识别的原粹档位，不按默认值扣费。</summary>
+    public static int? ConfirmedOriginalTier(string line)
+    {
+        var values = Regex.Matches(line, @"(?<!\d)(20|40)(?!\d)").Select(m => int.Parse(m.Value)).Distinct().ToArray();
+        return values.Length == 1 ? values[0] : null;
+    }
+
+    /// <summary>只在切档后重新读取的同一行核准并点击一次。40 不可用时可降为明确的 20 档。</summary>
+    public static int ClaimBudgetedOriginal(GameRuntime runtime, int expected, ILogger logger,
+        string logPrefix, CancellationToken ct, CultureInfo culture)
+    {
+        if (expected is not (20 or 40)) throw new InvalidOperationException("没有可用的原粹树脂预算");
+        if (!SwitchOriginalTier(runtime, expected, logger, logPrefix, ct))
+        {
+            if (expected != 40 || !SwitchOriginalTier(runtime, 20, logger, logPrefix, ct))
+                throw new InvalidOperationException("未确认原粹树脂档位，停止领取");
+            expected = 20;
+            Console.WriteLine("40 档无法确认，已核对 20 档");
+        }
+        runtime.Sleep(400, ct);
+        using var capture = runtime.CaptureToRectArea();
+        var rows = capture.FindMulti(RecognitionObject.Ocr(capture.Width * .25, capture.Height * .2, capture.Width * .5, capture.Height * .6));
+        try
+        {
+            var row = FindUseRow(rows, ResinKind.Original, capture.Width / 2d, GameTextService.Instance, culture);
+            if (row.Button == null || ConfirmedOriginalTier(row.Text) != expected ||
+                Regex.IsMatch(row.Text, @"补充|购买|原石|脆弱树脂|须臾树脂|浓缩树脂"))
+                throw new InvalidOperationException("原粹树脂使用行或扣费档位不明确，停止领取");
+            ct.ThrowIfCancellationRequested();
+            row.Button.Click();
+            runtime.Sleep(100, ct);
+            return expected;
+        }
+        finally { foreach (var row in rows) row.Dispose(); }
+    }
+#endif
 
     /// <summary>读取同行原粹消耗；无法识别时沿用原逻辑默认 20，其他树脂按个数由选择器记账。</summary>
     public static int GetResinNum(Region region, ResinKind kind, ILogger logger, string logPrefix)

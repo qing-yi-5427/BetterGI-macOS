@@ -12,9 +12,14 @@ REWARD = re.compile(
     r'已验证 原粹树脂 -40 [\u4e00-\u9fff·]{1,32} \+[0-9]{1,2}，现有 [0-9]{1,5}/[0-9]{1,5}')
 BALANCE = re.compile(r'(?:原粹树脂 |秘境树脂余额 )([0-9]{1,3})/200(?:，[\u4e00-\u9fff· ]{1,68} [0-9]{1,5}/[0-9]{1,5})?')
 TARGET = re.compile(r'秘境目标 [\u4e00-\u9fff「」、· ×0-9]{1,80}')
-VERIFIED = re.compile(r'已核实秘境 (天赋|圣遗物|培养|材料|指定) ([0-9]{1,2})次 消耗 ([0-9]{1,3})')
+VERIFIED = re.compile(r'已核实秘境 (天赋|圣遗物|培养|材料|指定|幽境危战) ([0-9]{1,2})次 消耗 ([0-9]{1,3})')
 TREE = re.compile(r'秘境交互 石化古树，本段已记账 ([0-9]{1,2}) 次')
+TIER = re.compile(r'秘境领奖档位 ([0-9]{1,2})次 (20|40)点')
 RECEIPT = re.compile(r'秘境原生回执 ([0-9]{1,2})次 消耗 ([0-9]{1,3}) 结算前 ([0-9]{1,3})')
+
+def valid_cost(count,cost):
+    """每场可用 20 或 40 点，不将份数当作战斗次数。"""
+    return 1<=count<=10 and 20*count<=cost<=min(40*count,200) and cost%20==0
 
 def time_of(key):
     """运行编号来自同一台机器的本地时钟。"""
@@ -39,8 +44,8 @@ def window(key,settings):
 def snapshot(rows):
     """按执行顺序保留结果和交叉核验所需的最少事件，不存通知正文。"""
     return [row for row in rows if isinstance(row,str) and (
-        row in ('执行 domain','执行 resin','本次提交 40 原粹树脂，等待核对')
-        or any(rule.fullmatch(row) for rule in (REWARD,BALANCE,TARGET,VERIFIED,TREE,RECEIPT)))]
+        row in ('执行 domain','执行 burst','执行 resin','本次提交 40 原粹树脂，等待核对')
+        or any(rule.fullmatch(row) for rule in (REWARD,BALANCE,TARGET,VERIFIED,TREE,TIER,RECEIPT)))]
 
 def segments(rows):
     """每个目标单独结算。已核实记录优先于同段交互计数和原生回执。"""
@@ -48,7 +53,7 @@ def segments(rows):
     balance=None
     active=None
     for row in rows:
-        if row in ('执行 domain','执行 resin','本次提交 40 原粹树脂，等待核对'):
+        if row in ('执行 domain','执行 burst','执行 resin','本次提交 40 原粹树脂，等待核对'):
             active=None
             balance=None
         elif match:=BALANCE.fullmatch(row):
@@ -66,30 +71,41 @@ def segments(rows):
         elif active is not None:
             if match:=TREE.fullmatch(row):
                 active['tree']=int(match[1])
+            elif match:=TIER.fullmatch(row):
+                active.setdefault('tiers',[]).append(tuple(map(int,match.groups())))
             elif match:=RECEIPT.fullmatch(row):
                 active['receipt']=tuple(map(int,match.groups()))
     return result
 
 def reconcile(segment,following,seconds):
-    """仅对相邻同目标的中断补记，扣费档位固定 20，余额须符合自然恢复上界。"""
+    """仅对相邻同目标的中断补记，只接受唯一可解释的场次和档位组合，余额须符合自然恢复上界。"""
     before=segment.get('before')
     after=following.get('before')
     verified=following.get('verified')
     if (not 0<seconds<=3600 or not segment.get('target') or segment['target']!=following.get('target')
-            or before is None or after is None or not 0<=after<before<=200 or not verified):
+            or before is None or after is None or not 0<=after<before<=200 or not verified
+            or not valid_cost(int(verified[2]),int(verified[3]))):
         return None
+    tiers=segment.get('tiers',[])
+    if any(i!=expected for expected,(i,_) in enumerate(tiers,1)):return None
     if 'receipt' in segment:
         count,cost,stock=segment['receipt']
-        if stock!=before or cost!=20*count:
+        if stock!=before or not valid_cost(count,cost):
             return None
-        choices=[count]
+        choices=[(count,cost)]
+        if tiers and (len(tiers)!=count or sum(t for _,t in tiers)!=cost):return None
+    elif tiers:
+        # 点击不等于扣费。只有相邻同目标的差额也吻合才计入推算。
+        choices=[(len(tiers),sum(t for _,t in tiers))]
+        if not valid_cost(*choices[0]):return None
     elif 'tree' in segment:
         # 最后一次走到树下可能尚未付款，不能直接将交互次数当作领取次数。
-        choices=[segment['tree'],segment['tree']+1]
+        choices=[(n,cost) for n in (segment['tree'],segment['tree']+1)
+                 for cost in range(20*n,40*n+1,20) if valid_cost(n,cost)]
     else:
         return None
-    valid=[n for n in choices if 0<n<=10 and 0<=after-before+n*20<=(seconds+479)//480]
-    return (verified[1],valid[0]) if len(valid)==1 else None
+    valid=[(n,cost) for n,cost in choices if cost<=before and 0<=after-before+cost<=(seconds+479)//480]
+    return (verified[1],*valid[0]) if len(valid)==1 else None
 
 def combine(history,key,rows):
     """按运行编号去重。仅返回可计入本轮的历史事件和需注明的推算数量。"""
@@ -104,22 +120,22 @@ def combine(history,key,rows):
         following=segments(later)
         for part in prior:
             if match:=part.get('verified'):
-                if int(match[2])>0 and int(match[3])==20*int(match[2]):
+                if valid_cost(int(match[2]),int(match[3])):
                     if 'target' in part:
                         prefix.append(part['target'])
                     prefix.append(match[0])
                 elif int(match[2]) or int(match[3]):
                     unknown=True
-            elif 'tree' in part or 'receipt' in part:
+            elif 'tree' in part or 'receipt' in part or 'tiers' in part:
                 seconds=int((time_of(new)-time_of(old)).total_seconds())
                 result=None
                 if (part is prior[-1] and following and '执行 resin' not in later
                         and '本次提交 40 原粹树脂，等待核对' not in later):
                     result=reconcile(part,following[0],seconds)
                 if result:
-                    kind,count=result
+                    kind,count,cost=result
                     inferred+=count
-                    prefix.extend([part['target'],f'推算秘境 {kind} {count}次 消耗 {20*count}'])
+                    prefix.extend([part['target'],f'推算秘境 {kind} {count}次 消耗 {cost}'])
                 else:
                     unknown=True
     return prefix,inferred,unknown

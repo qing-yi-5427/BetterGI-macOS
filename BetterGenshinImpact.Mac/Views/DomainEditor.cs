@@ -98,6 +98,19 @@ internal sealed class DomainEditor : Window
                     Array.IndexOf(bosses, entry.BossTaskId)+1, i => entry.BossTaskId = i == 0 ? "" : bosses[i-1])));
             }
         }
+        var resin = Section("原粹树脂");
+        resin.Children.Add(Field("领奖档位", Select(["优先 40 点，余量用 20 点", "只用 20 点"], _draft.PreferOriginal40 ? 0 : 1,
+            index => _draft.PreferOriginal40 = index == 0)));
+        resin.Children.Add(Hint("普通秘境、备选和幽境危战共用。先扣除保留树脂，培养只差一份时用 20 点。双倍领奖计为一场。"));
+        var events = Section("幽境危战 · 困难");
+        events.Children.Add(Check("紊乱爆发期优先挑战，暂停首领和培养刷本", _draft.PrioritizeStygianBurst,
+            enabled => { _draft.PrioritizeStygianBurst = enabled; Render(); }));
+        if (_draft.PrioritizeStygianBurst)
+        {
+            events.Children.Add(Field("挑战首领", Select(["第 1 位", "第 2 位", "第 3 位"], _draft.StygianBoss - 1,
+                index => _draft.StygianBoss = index + 1)));
+            events.Children.Add(Hint("每轮先查看活动页。爆发期结束后恢复原计划。难度或状态不明时暂停消耗树脂。多项开启时以第一项为准。"));
+        }
         if (entry.Planning)
         {
             var after = Section("培养完成后");

@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using BetterGenshinImpact.GameTask.Common.Resin;
 using BetterGenshinImpact.GameTask.AutoFight.Strategy;
 using System.Collections.Generic;
+using System.Linq;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.GameTask.Model;
 using BetterGenshinImpact.Service;
@@ -33,6 +34,26 @@ public class AutoStygianOnslaughtParam:BaseTaskParam
     private static AllConfig Config => ConfigService.Config!;
    
     public int BossNum { get; set; }
+#if MACOS
+    /// <summary>定时任务只在确认紊乱爆发期时挑战。独立任务保留手动入口。</summary>
+    [JsonIgnore] public bool BurstOnly { get; set; }
+    /// <summary>已核实活动后通知一条龙，未确认时不得记为挑战。</summary>
+    [JsonIgnore] public Action? BurstConfirmed { get; set; }
+    /// <summary>已进入继续挑战页面时保存本轮真实奖励截图。</summary>
+    [JsonIgnore] public Action<OpenCvSharp.Mat>? RewardOpened { get; set; }
+
+    /// <summary>使用窗口内活动详情的提示，排除未开始、已结束和缺字画面。</summary>
+    public static bool? BurstStatus(string text)
+    {
+        var s = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+        if (!s.Contains("紊乱爆发期")) return null;
+        if (s.Contains("已结束") || s.Contains("未开启") || s.Contains("未开始") ||
+            s.Contains("即将开启") || s.Contains("后开启") || s.Contains("后开始")) return false;
+        if (s.Contains("结束") && !s.Contains("后结束") && !s.Contains("剩余")) return null;
+        return s.Contains("进行中") || s.Contains("剩余") || s.Contains("后结束") ||
+            System.Text.RegularExpressions.Regex.IsMatch(s, @"[0-9]+(天|小时|分钟|分|秒|[:：][0-9])") ? true : null;
+    }
+#endif
 
     /// <summary>
     /// 危战勋望目标：每次领奖前读到勋望达到该值时停止，结束原因为达到目标；0 表示不限制。

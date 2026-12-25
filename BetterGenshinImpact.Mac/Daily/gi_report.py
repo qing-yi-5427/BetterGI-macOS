@@ -1,5 +1,6 @@
 """用本轮及关联补跑的已确认事件和数值生成可配置摘要。禁止转发 OCR 原文、日志和异常栈。"""
 from report_templates import Notice
+from gi_rollup import valid_cost
 import json
 import os
 import re
@@ -7,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 HERE=Path(__file__).resolve().parent
-STAGES={'domaincheck':'秘境余额复核','mail':'邮件','ready':'启动与登录','partyhaven':'神像恢复与切队','pot':'尘歌壶','guildtp':'蒙德传送','resin':'首领材料','domain':'自动秘境',
+STAGES={'burst':'幽境危战','domaincheck':'秘境余额复核','mail':'邮件','ready':'启动与登录','partyhaven':'神像恢复与切队','pot':'尘歌壶','guildtp':'蒙德传送','resin':'首领材料','domain':'自动秘境',
         'commission':'每日委托','guild':'派遣','guildclaim':'协会领奖及派遣','guildbonus':'协会领奖',
         'pass':'纪行','endcheck':'退出游戏','recover':'恢复场景','restoreparty':'恢复原队'}
 DELIVERY={25:'已关闭 QQ 推送',0:'QQ 已受理',20:'QQ 配置不可用或收件人变更',21:'QQ 令牌获取失败',
@@ -53,10 +54,13 @@ def summary(rows, label, error=False, resume=False, pending=False, *, previous=(
     paid=values(payment)
     uncertain=pending or current.count('本次提交 40 原粹树脂，等待核对')>sum(
         bool(re.fullmatch(payment,row)) for row in current)
-    domain_result=r'(天赋|圣遗物|培养|材料|指定) ([0-9]+)次 消耗 ([0-9]+)'
+    domain_result=r'(天赋|圣遗物|培养|材料|指定|幽境危战) ([0-9]+)次 消耗 ([0-9]+)'
     domains=values('已核实秘境 '+domain_result)
     # 推算结果只供合计展示，不能作为复测通过、继续挑战或再次扣费的依据。
     domains.extend(m.groups() for row in previous if (m:=re.fullmatch('推算秘境 '+domain_result,row)))
+    accepted=[row for row in domains if row[1:]==('0','0') or valid_cost(int(row[1]),int(row[2]))]
+    invalid_cost=len(accepted)!=len(domains)
+    domains=accepted
     spent=sum(int(n) for _,_,n in domains)
     balances=values(r'(?:原粹树脂 |秘境树脂余额 )(\d{1,3})/200(?:，[\u4e00-\u9fff· ]{1,68} \d{1,5}/\d{1,5})?')
     targets=values(r'秘境目标 ([\u4e00-\u9fff「」、· ×0-9]{1,80})')
@@ -72,7 +76,7 @@ def summary(rows, label, error=False, resume=False, pending=False, *, previous=(
     verified_now=sum(bool(re.fullmatch('已核实秘境 '+domain_result,r)) for r in current)
     in_flight=sum(r.startswith('秘境目标 ') for r in current)>verified_now or len(receipt)>verified_now
     current_domain='domain' in stages and '阶段完成 domain' not in rows
-    unresolved=in_flight or (current_domain and error and not verified_now and not has('秘境可用树脂不足20') and not has('秘境等待突破目标'))
+    unresolved=invalid_cost or in_flight or (current_domain and error and not verified_now and not has('秘境可用树脂不足20') and not has('秘境等待突破目标'))
     total=40*len(paid)+spent
     reviews=values(r'秘境余额实机复核通过 (\d{1,3}) 到 (\d{1,3}) 未发起挑战')
     confirmed_cost=total
@@ -80,7 +84,7 @@ def summary(rows, label, error=False, resume=False, pending=False, *, previous=(
         error=True
         if len(receipt)>verified_now:
             count,cost,before=map(int,receipt[-1])
-            if 0<=cost<=before<=200 and cost==count*20:
+            if 0<=cost<=before<=200 and valid_cost(count,cost):
                 add('domain_receipt',count=count,cost=cost)
             else:add('domain_unknown')
         elif current_domain and has('STOP 传送失败'):
@@ -102,7 +106,9 @@ def summary(rows, label, error=False, resume=False, pending=False, *, previous=(
         pair[0]+=int(count)
         pair[1]+=int(cost)
     for kind,(count,cost) in totals.items():
-        if count or not spent:add('domain_verified',kind=kind,count=count,cost=cost)
+        if kind=='幽境危战':add('domain_burst',count=count,cost=cost)
+        elif count or not spent:add('domain_verified',kind=kind,count=count,cost=cost)
+    if '未完成阶段 burst' in current:add('domain_burst_failed')
     timeouts=values('秘境交互超时 (挑战机关|石化古树)')
     if timeouts:
         after=rows[len(rows)-1-rows[::-1].index('秘境交互超时 '+timeouts[-1][0])+1:]

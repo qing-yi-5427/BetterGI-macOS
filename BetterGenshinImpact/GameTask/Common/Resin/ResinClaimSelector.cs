@@ -48,10 +48,27 @@ public sealed class ResinClaimSelector
         }
     }
 
+#if MACOS
+    /// <summary>扣除本段已使用的原粹树脂，不将自然恢复或保留量预支给下一场。</summary>
+    public int? OriginalRemaining => _usage.OriginalBudget - _consumed.Original;
+
+    /// <summary>场次、预算、培养需求三项独立限制。仅在能够领取两份时选择 40。</summary>
+    public int NextOriginalCost(int? demand = null)
+    {
+        if (IsTargetReached || OriginalRemaining is not (>= 20) || demand <= 0) return 0;
+        return _usage.OriginalTier == OriginalResinTier.Prefer40 && OriginalRemaining >= 40
+            && (demand == null || demand >= 40) ? 40 : 20;
+    }
+#endif
+
     /// <summary>是否已达到目标；刷至耗尽时恒为 false。</summary>
     public bool IsTargetReached => _usage.Mode switch
     {
-        ResinUsageMode.RunCount => ClaimCount >= _usage.RunCount,
+        ResinUsageMode.RunCount => ClaimCount >= _usage.RunCount
+#if MACOS
+            || OriginalRemaining is < 20
+#endif
+            ,
         ResinUsageMode.PerType => ResinKinds.InOrder.All(kind => _claims[kind] >= _usage.Counts[kind]),
         _ => false
     };
@@ -82,6 +99,14 @@ public sealed class ResinClaimSelector
         // 只有直接使用的树脂参与领奖；补充消耗由 RecordConsumed 单独记录。
         if (_supports[kind] != ResinKindSupport.Direct)
             throw new ArgumentException("此类树脂不能直接用于领奖。", nameof(kind));
+#if MACOS
+        if (OriginalRemaining.HasValue)
+        {
+            if (kind != ResinKind.Original || originalSpent is not (20 or 40) || originalSpent > NextOriginalCost())
+                throw new InvalidOperationException("原粹树脂档位或预算不符，停止追加挑战");
+            Console.WriteLine($"秘境领奖档位 {ClaimCount + 1}次 {originalSpent}点");
+        }
+#endif
         _claims[kind]++;
         ClaimCount++;
         _consumed[kind] += kind == ResinKind.Original ? originalSpent : 1;

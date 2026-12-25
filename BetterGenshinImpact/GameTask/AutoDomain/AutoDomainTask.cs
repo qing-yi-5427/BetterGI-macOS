@@ -1607,6 +1607,31 @@ public partial class AutoDomainTask : ISoloTask<AutoDomainParam, ResinClaimData>
         var textListInPrompt = ra2.FindMulti(RecognitionObject.Ocr(ra2.Width * 0.25, ra2.Height * 0.2, ra2.Width * 0.5, ra2.Height * 0.6));
         var shortage = textListInPrompt.Any(t => Regex.IsMatch(t.Text, insufficientCountString, RegexOptions.IgnoreCase)
             || Regex.IsMatch(t.Text, replenishResinString, RegexOptions.IgnoreCase));
+#if MACOS
+        // 上一场可能停在 40 档。尾场先切回 20，再判断原粹行是否有可用按钮。
+        if (_selector.OriginalRemaining.HasValue)
+        {
+            if (!chooseResinPrompt)
+                throw new InvalidOperationException("未确认原粹树脂使用界面，不推测扣费");
+            int? demand = null;
+            if (_guidePlanning && _guideActivePlan != null)
+            {
+                demand = RemainingGuideResin(_guideActivePlan);
+                if (demand is null or <= 0)
+                    throw new InvalidOperationException("培养需求不明确，停止领取");
+            }
+            var cost = ResinRewardPrompt.ClaimBudgetedOriginal(_runtime, _selector.NextOriginalCost(demand),
+                Logger, "自动秘境", _ct, _taskParam.GameCultureInfo);
+            _selector.RecordClaim(ResinKind.Original, cost);
+            if (_guidePlanning)
+            {
+                _guideRoundResin = cost;
+                _guideResinStatus = new ResinStatus { OriginalResinCount = _selector.OriginalRemaining.Value };
+            }
+            isLastTurn = _selector.IsTargetReached;
+        }
+        else
+#endif
         if (chooseResinPrompt)
         {
             using var capture = _runtime.CaptureToRectArea();

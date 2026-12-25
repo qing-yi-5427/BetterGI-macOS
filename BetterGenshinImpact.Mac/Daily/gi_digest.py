@@ -15,7 +15,7 @@ HERE=Path(__file__).resolve().parent
 RENDERER=HERE.parents[1]/'MacOS'/'render_report'
 TITLE={'blessing':'空月祝福','mail':'邮件','pot':'尘歌壶','domain':'自动秘境','commission':'每日委托',
        'dispatch':'探索派遣','pass':'纪行','boss':'首领讨伐','resin':'树脂','extra':'本轮说明','route':'执行顺序'}
-IMAGE=re.compile(r'([0-9]{19})-(before|after|wallet|coins|pot|love|blessing|progress|daily|guild|mail|dispatch|pass|passbar|level|boss|domain[123])\.jpg')
+IMAGE=re.compile(r'([0-9]{19})-(before|eventbefore|after|wallet|coins|pot|love|blessing|progress|daily|guild|mail|dispatch|pass|passbar|level|boss|domain[123])\.jpg')
 ITEM=re.compile(r'[「」·『』\u4e00-\u9fff]{1,32}')
 class Message(str):
     """以字符串兼容原有回执、发送器和关闭通知选项。"""
@@ -109,6 +109,15 @@ def qq_layout(head,highlights,cards,footer,custom_order=False):
     if compact and compact[-1].startswith('**'):compact.pop()
     return '\n'.join([*compact,'- 其余明细已折叠，请查阅本轮记录。','',footer])[:1200]
 
+def tier_line(m):
+    """只根据已核实场次与总消耗还原档位，不推断每场具体掉落。"""
+    count,cost=int(m[2]),int(m[3])
+    if not rollup.valid_cost(count,cost):return m[0]
+    doubles=cost//20-count
+    singles=count-doubles
+    parts=[f'{n} 场 × {tier} 树脂' for n,tier in ((doubles,40),(singles,20)) if n]
+    return m[1]+'  ·  '+' + '.join(parts)
+
 def build(logs,key,rows,summary,error,claims=(),*,end=None,start=None,test=False):
     # 复用已通过复测核验及独占回执的历史段，不扫描其他轮次或共享 ref 目录。
     history=[(rec['incident'],item.get('events',[])) for _,_,rec,item in claims]
@@ -170,18 +179,27 @@ def build(logs,key,rows,summary,error,claims=(),*,end=None,start=None,test=False
         title_=TITLE[group]
         if group=='resin' and groups['domain']:continue
         if group=='domain':
+            burst=any(row.startswith('秘境目标 幽境危战 · ') for row in events)
+            if burst and not any(row.startswith('秘境目标 ') and '幽境危战' not in row for row in events):
+                title_='幽境危战'
             lines.extend(line for line in groups['resin'] if not re.fullmatch(r'树脂消耗 [0-9]+，剩余 [0-9]+/200',line))
             # 只精简原始默认行。用户自定义的措辞原样保留。
             if not model['partial'] and not inferred:
-                lines=[re.sub(r'^(\S+秘境) (\d+) 次，消耗 (\d+) 树脂$',lambda m:
-                        f'{m[1]}  ·  {m[2]} 场 × 20 树脂' if int(m[2])>0 and int(m[3])==20*int(m[2]) else m[0],line) for line in lines]
+                lines=[re.sub(r'^(\S+秘境) (\d+) 次，消耗 (\d+) 树脂$',tier_line,line) for line in lines]
+                if title_=='幽境危战' and rollup.valid_cost(model['rounds'],model['domain']):
+                    doubles=model['domain']//20-model['rounds']
+                    singles=model['rounds']-doubles
+                    if doubles:
+                        lines.append('领奖档位  '+ ' + '.join(f'{n} 场 × {tier} 树脂'
+                            for n,tier in ((doubles,40),(singles,20)) if n))
             charge=f'{model["domain"]} 树脂' if not model['partial'] else '结算待核'
             if before is not None and left is not None and not model['partial']:
                 delta=left-before+cost
                 if 0<=delta<=20:
                     lines.append(f'树脂 {before} → {left}'+(f'，期间自然恢复 {delta} 点' if delta else ''))
-                if imgs['before'] and imgs['after']:
-                    pair=one('before',True)+one('after')
+                initial='eventbefore' if burst and imgs['eventbefore'] else 'before'
+                if imgs[initial] and imgs['after']:
+                    pair=one(initial,True)+one('after')
             photos=imgs['domain']
             if model['rounds'] or photos:
                 desc=format_items(items['domain'])

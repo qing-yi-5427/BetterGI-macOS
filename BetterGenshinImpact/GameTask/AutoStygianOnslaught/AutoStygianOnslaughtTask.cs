@@ -95,6 +95,28 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
     public const string EventEndedReason = "event_ended";
 #if MACOS
     private bool _eventNotListed;
+    private bool _burstVerified;
+
+    /// <summary>同一活动上的提示连续一致才进入挑战，页面切换中不会判定过期。</summary>
+    private async Task<bool> ConfirmBurstAsync()
+    {
+        bool? previous = null;
+        for (int i = 0; i < 6; i++)
+        {
+            await _runtime.Delay(450, _ct);
+            using var detail = _runtime.CaptureToRectArea();
+            if (!DetectStygianOnslaughtPage(detail)) { previous = null; continue; }
+            var rows = detail.FindMulti(RecognitionObject.Ocr(614, 734, 307, 108));
+            try
+            {
+                var state = AutoStygianOnslaughtParam.BurstStatus(string.Concat(rows.OrderBy(r => r.Y).Select(r => r.Text)));
+                if (state.HasValue && state == previous) return state.Value;
+                previous = state;
+            }
+            finally { foreach (var row in rows) row.Dispose(); }
+        }
+        throw new InvalidOperationException("未能确认紊乱爆发期，暂停树脂任务");
+    }
 #endif
 
     /// <summary>
@@ -249,6 +271,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         _hasBattled = false;
 #if MACOS
         _eventNotListed = false;
+        _burstVerified = false;
 #endif
         // 1. 参数校验：首领序号只能是 1—3
         if (param.BossNum is < 1 or > 3)
@@ -287,11 +310,17 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         }
         catch (TaskCanceledException)
         {
+#if MACOS
+            if (param.BurstOnly) throw;
+#endif
             // 内部子任务被取消（非本次运行取消），保持原行为
         }
         catch (Exception e)
         {
             Logger.LogInformation(e.Message);
+#if MACOS
+            if (param.BurstOnly) throw;
+#endif
             domainErrorMessage = e.Message;
         }
 
@@ -336,6 +365,16 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
             _eventNotListed = true;
             return false;
         }
+        if (_taskParam.BurstOnly)
+        {
+            if (!await ConfirmBurstAsync())
+            {
+                await new ReturnMainUiTask(_runtime).Start(_ct);
+                return false;
+            }
+            _burstVerified = true;
+            _taskParam.BurstConfirmed?.Invoke();
+        }
         CurrentState = StygianState.StygianOnslaughtPage;
 #else
         await RunStateMachineUntil(page, StygianState.StygianOnslaughtPage);
@@ -344,6 +383,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
         if (CurrentState == StygianState.MainWorld)
         {
+#if MACOS
+            if (_burstVerified) throw new InvalidOperationException("活动已确认，但未进入挑战");
+#endif
             Logger.LogInformation($"{TaskName}：活动已结束，已返回主界面");
             return false;
         }
@@ -650,6 +692,14 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         await SwitchToHardModeLoop(page);
 
         // 点击确认进入
+#if MACOS
+        if (_taskParam.BurstOnly)
+        {
+            await _runtime.Delay(400, _ct);
+            if (!page.GetByText("困难").WithRoi(r => r.CutTop(0.2)).IsExist())
+                throw new InvalidOperationException("无法复核困难难度，取消挑战");
+        }
+#endif
         using var ra = _runtime.CaptureToRectArea();
         var btn = ra.Find(ElementRecognition.Get("BtnWhiteConfirm", ra));
         if (btn.IsEmpty())
@@ -800,11 +850,21 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
             if (resultState == StygianState.BattleResultLose)
             {
+#if MACOS
+                if (_taskParam.BurstOnly) throw new InvalidOperationException("幽境危战挑战失败，停止本轮挑战");
+#endif
                 // 内部使用闭环检测确保返回Boss选择
                 await HandleBattleResultLoseState(page);
                 continue;
             }
 
+#if MACOS
+            if (_taskParam.BurstOnly && resultState != StygianState.BattleResultWin)
+                throw new InvalidOperationException("未核实挑战胜利，禁止领取");
+#endif
+#if MACOS
+            if (_taskParam.BurstOnly) Console.WriteLine($"幽境第 {round + 1} 场胜利，前往地脉之花");
+#endif
             // 胜利后处理（内部使用闭环检测确保返回大厅）
             await HandleBattleResultWinState(page);
 
@@ -829,7 +889,11 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
             Notify.Event(NotificationEvent.DomainReward).Success($"{TaskName}奖励领取");
             // 点击继续后会直接进入战斗场地（等待 ContinueOrExit 的邻接状态）
             CurrentState = StygianState.ContinueOrExit;
-            await EnsureNextStateTransition(60000);
+            var next = await EnsureNextStateTransition(60000);
+#if MACOS
+            if (_taskParam.BurstOnly && next != StygianState.BattleArena)
+                throw new InvalidOperationException("未确认重新进入困难挑战，停止循环");
+#endif
         }
 
         Logger.LogInformation("========== 战斗循环结束 ==========");
@@ -870,6 +934,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
         if (resinState == StygianState.Unknown)
         {
+#if MACOS
+            if (_taskParam.BurstOnly) throw new InvalidOperationException("未识别危战领奖界面");
+#endif
             Logger.LogWarning("未检测到奖励界面");
             return true;
         }
@@ -887,6 +954,16 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         CurrentState = StygianState.ResinSelect;
         var continueState = await EnsureNextStateTransition(10000);
 
+#if MACOS
+        if (_taskParam.BurstOnly && continueState != StygianState.ContinueOrExit)
+            throw new InvalidOperationException("危战结算画面未确认，不再重复领奖");
+        if (continueState == StygianState.ContinueOrExit && _taskParam.RewardOpened != null)
+        {
+            using var reward = _runtime.CaptureToRectArea();
+            _taskParam.RewardOpened(reward.SrcMat);
+            Console.WriteLine($"幽境已确认第 {_selector.ClaimCount} 场奖励页面");
+        }
+#endif
         if (continueState == StygianState.ContinueOrExit)
         {
             if (isLastTurn)
@@ -930,6 +1007,20 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
             return _isLastRound = true;
         }
 
+#if MACOS
+        // 上一场可能保留 40 档，切换后重新核对同一行，绝不使用补充入口。
+        if (_taskParam.BurstOnly)
+        {
+            if (!_selector.OriginalRemaining.HasValue)
+                throw new InvalidOperationException("缺少幽境原粹树脂预算");
+            var cost = ResinRewardPrompt.ClaimBudgetedOriginal(_runtime, _selector.NextOriginalCost(),
+                Logger, TaskName, _ct, _taskParam.GameCultureInfo);
+            _selector.RecordClaim(ResinKind.Original, cost);
+            _isLastRound = _selector.IsTargetReached;
+            if (_isLastRound) _stopReason = ResinStopReason.TargetReached;
+            return _isLastRound;
+        }
+#endif
         var regions = ra.FindMulti(RecognitionObject.Ocr(ra.Width * 0.25, ra.Height * 0.2, ra.Width * 0.5, ra.Height * 0.6));
         var offered = ResinRewardPrompt.DetectOffered(regions, ra.Width / 2d, _taskParam.GameCultureInfo);
         var candidates = _selector.Candidates(offered);
@@ -1033,6 +1124,17 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
 
     private List<CombatCommand> FindCombatScriptAndSwitchAvatar(CombatScenes combatScenes)
     {
+#if MACOS
+        // 战场沿用上次挑战的独立阵容，与传送前的队伍可能完全不同。禁止拿部分匹配的脚本空转。
+        if (_taskParam.BurstOnly)
+        {
+            var names = combatScenes.GetAvatars().Select(a => a.Name).ToArray();
+            var (selected, matches) = _combatScriptBag.SelectCombatScript(names);
+            if (names.Length != 4 || matches != 4 || !selected.AvatarNames.SetEquals(names))
+                throw new InvalidOperationException("幽境战场没有完整匹配的四人策略，请检查战场预设");
+            Console.WriteLine("已匹配幽境战场阵容 " + string.Join("|", names));
+        }
+#endif
         var combatCommands = _combatScriptBag.FindCombatScript(combatScenes.GetAvatars());
         var avatar = combatScenes.SelectAvatar(combatCommands[0].Name);
         avatar?.SwitchWithoutCts();
@@ -1047,9 +1149,31 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         var text = Bv.FindFKeyText(ra1);
         if (string.IsNullOrEmpty(text) || !text.Contains("激活"))
         {
-            await _lowerHeadThenWalkToTask!.Start(_ct);
+#if MACOS
+            if (_taskParam.BurstOnly)
+            {
+                if (!await _lowerHeadThenWalkToTask!.ApproachRewardAsync(_ct))
+                    throw new InvalidOperationException("幽境未核实地脉之花交互提示，未提交树脂");
+            }
+            else
+#endif
+                await _lowerHeadThenWalkToTask!.Start(_ct);
         }
 
+#if MACOS
+        if (_taskParam.BurstOnly)
+        {
+            // 先核实交互提示，按一次交互后只等候树脂选择界面。避免跨页面连按或等待两分钟。
+            InputHub.Foreground.SimulateAction(GIActions.PickUpOrInteract);
+            var opened = await NewRetry.WaitForAction(_runtime, () =>
+            {
+                using var frame = _runtime.CaptureToRectArea();
+                return DetectResinSelect(frame);
+            }, _ct, 12, 400);
+            if (!opened) throw new InvalidOperationException("幽境未打开树脂选择界面，未提交树脂");
+            return;
+        }
+#endif
         await NewRetry.WaitForAction(_runtime, () =>
         {
             InputHub.Foreground.SimulateAction(GIActions.PickUpOrInteract);
@@ -1121,6 +1245,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         }
         else
         {
+#if MACOS
+            if (_taskParam.BurstOnly) throw new InvalidOperationException("未能确认困难难度，取消挑战");
+#endif
             Logger.LogWarning("切换困难模式失败，继续执行");
         }
     }
@@ -1161,10 +1288,31 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
                     for (var i = 0; i < combatCommands.Count; i++)
                     {
                         var command = combatCommands[i];
+#if MACOS
+                        // 幽境禁止食物复苏。切人失败时跳过本段，不能继续按倒下角色的脚本操纵场上队员。
+                        if (_taskParam.BurstOnly && command.Name != CombatScriptParser.CurrentAvatarName)
+                        {
+                            if (cts.IsCancellationRequested) return;
+                            var member = combatScenes.SelectAvatar(command.Name);
+                            if (member == null || !member.TrySwitch(8))
+                            {
+                                if (cts.IsCancellationRequested) return;
+                                Console.WriteLine($"幽境未能切换到{command.Name}，跳过本段轮换");
+                                while (i + 1 < combatCommands.Count && combatCommands[i + 1].Name == command.Name) i++;
+                                continue;
+                            }
+                            command.Execute(member);
+                            continue;
+                        }
+#endif
                         var lastCommand = i == 0 ? command : combatCommands[i - 1];
                         command.Execute(combatScenes, lastCommand);
                     }
                 }
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                // 结算画面出现时中止本轮动作。
             }
             catch (NormalEndException e)
             {

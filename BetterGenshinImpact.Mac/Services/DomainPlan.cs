@@ -68,6 +68,12 @@ public sealed class DomainPlan
 {
     public DomainChoice Default { get; set; } = new();
     public DomainChoice Fallback { get; set; } = new() { Mode = "stop" };
+    /// <summary>普通秘境、备选和幽境共用的原粹树脂档位。旧配置默认优先双倍。</summary>
+    public bool PreferOriginal40 { get; set; } = true;
+    /// <summary>在首个树脂任务前检查活动，仅紊乱爆发期抢占本轮培养预算。</summary>
+    public bool PrioritizeStygianBurst { get; set; }
+    /// <summary>常规挑战困难难度的首领位置。</summary>
+    public int StygianBoss { get; set; } = 1;
     public int Preference { get; set; } = 1;
     public int ReservePercent { get; set; } = 10;
     public Dictionary<int, DomainChoice> Weekly { get; set; } = new();
@@ -83,6 +89,7 @@ public sealed class DomainPlan
     /// <summary>校验整周的所有条目。</summary>
     public void Validate()
     {
+        if (StygianBoss is < 1 or > 3) throw new InvalidDataException("幽境危战首领序号应为 1 到 3");
         Default.Validate(false);
         Fallback.Validate(true);
         if (Preference is < 0 or > 1 || ReservePercent is < 0 or > 20)

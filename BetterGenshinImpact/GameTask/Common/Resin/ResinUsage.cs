@@ -37,11 +37,23 @@ public sealed record ResinUsage
     /// <summary>原粹树脂档位。</summary>
     public OriginalResinTier OriginalTier { get; set; } = OriginalResinTier.Default;
 
+#if MACOS
+    /// <summary>一条龙核对手册余额并扣除保留量后的可用点数。空值保留独立任务的行为。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? OriginalBudget { get; set; }
+#endif
+
     /// <summary>根据任务能力校验；当前方式不读取的字段保留原值且不参与校验。</summary>
     /// <param name="capability">任务能力声明。</param>
     /// <returns>面向用户的错误说明；合法时返回 null。</returns>
     public string? Validate(ResinUsageCapability capability)
     {
+#if MACOS
+        if (OriginalBudget is int budget && (budget is < 20 or > 200 || budget % 20 != 0 ||
+            Mode != ResinUsageMode.RunCount || !Allowed.Original || Allowed.Condensed || Allowed.Fragile ||
+            Allowed.Transient || OriginalTier is not (OriginalResinTier.Only20 or OriginalResinTier.Prefer40)))
+            return "一条龙只允许使用已核对预算内的原粹树脂。";
+#endif
         // 所有方式都要检查使用方式和档位的支持范围。
         if (!capability.Modes.Contains(Mode))
             return "此任务不支持当前树脂使用方式。";

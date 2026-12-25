@@ -44,6 +44,25 @@ class Digest(unittest.TestCase):
         rows=rows or self.rows
         text,error=rep.summary(rows,'演示')
         return dig.build(self.root,self.key,rows,text,error,end=dt.datetime(2026,1,3,5,40))
+    def test_burst_markdown(self):
+        text=self.build(['执行 burst','原粹树脂 90/200','秘境目标 幽境危战 · 紊乱爆发期 · 困难 · 首领 1',
+            '秘境原生回执 4次 消耗 80 结算前 90','秘境树脂余额 11/200','已核实秘境 幽境危战 4次 消耗 80',
+            '本轮暂停培养','阶段完成 burst',*self.ok])
+        self.assertTrue(text.picture)
+        for item in ['**体力刷本**','幽境危战 · 困难 4 场','90 → 11','暂停培养','80 树脂']:
+            self.assertIn(item,text.markdown)
+        self.assertNotIn('天赋秘境',text.markdown)
+
+    def test_double_and_mixed_resin(self):
+        for count,cost,breakdown in [(3,120,'3 场 × 40 树脂'),(3,100,'2 场 × 40 树脂 + 1 场 × 20 树脂')]:
+            for kind in ('幽境危战','指定'):
+                mode='burst' if kind=='幽境危战' else 'domain'
+                text=self.build(['执行 '+mode,f'原粹树脂 {cost+9}/200',f'秘境目标 {kind} · 测试',
+                    f'秘境原生回执 {count}次 消耗 {cost} 结算前 {cost+9}','秘境树脂余额 10/200',
+                    f'已核实秘境 {kind} {count}次 消耗 {cost}','阶段完成 '+mode,*self.ok])
+                self.assertTrue(text.picture.startswith(b'\xff\xd8'))
+                for item in [breakdown,'自然恢复 1 点','10/200','正常']:self.assertIn(item,text.markdown)
+
     def test_image_markdown(self):
         text=self.build()
         self.assertTrue(text.picture.startswith(b'\xff\xd8'))

@@ -10,7 +10,7 @@ using BetterGenshinImpact.Mac.Platform;
 
 internal static partial class Lab {
  /// <summary>使用主仓的次数选择、战斗、复核和领取逻辑。禁用其他树脂与自动分解。</summary>
- static AutoDomainParam DomainOptions(DomainPlan plan,DomainChoice choice,int count){
+ static AutoDomainParam DomainOptions(DomainPlan plan,DomainChoice choice,int count,int? budget=null){
    Need(choice.Mode!="stop","停止不是有效的挑战目标");
    Need(count is >0 and <=10,"秘境次数越界");
    var p=new AutoDomainParam(count,ValidateTeamFile(TeamPath,true)){
@@ -24,14 +24,14 @@ internal static partial class Lab {
       // PlayCover 横移时会带动镜头。短按并重新识别，不持续按住方向键。
       OnRewardPrompt=n=>Console.WriteLine($"秘境交互 石化古树，本段已记账 {n} 次"),
       ShortMovement=true,LeftRightMoveTimes=1,
-      ResinUsage=new ResinUsage{Mode=ResinUsageMode.RunCount,RunCount=count,
-         Allowed=new(){Original=true},OriginalTier=OriginalResinTier.Only20}
+      ResinUsage=DailyUsage(plan,count,budget??count*20)
    };
    DomainCatalog.Apply(p,plan,choice);
    p.ResolveResinUsage();
    var r=p.ResinUsage;
    Need(r.Validate(AutoDomainTask.ResinCapability)==null&&r.Allowed.Original&&!r.Allowed.Condensed&&
-     !r.Allowed.Fragile&&!r.Allowed.Transient&&r.OriginalTier==OriginalResinTier.Only20&&
+     !r.Allowed.Fragile&&!r.Allowed.Transient&&r.OriginalTier==(plan.PreferOriginal40?OriginalResinTier.Prefer40:OriginalResinTier.Only20)&&
+     r.OriginalBudget==(budget??count*20)&&
      r.Mode==ResinUsageMode.RunCount&&r.RunCount==count,"拒绝未限制的树脂设置");
    return p;
  }
@@ -39,8 +39,67 @@ internal static partial class Lab {
  /// <summary>不允许在天赋入口未开放、库存读数不全时转刷圣遗物。</summary>
  static bool FamiliesReady(AutoDomainParam p)=>p.AllowedTalentFamilies.Count>0 && p.VerifiedCompleteFamilies.SetEquals(p.AllowedTalentFamilies);
 
- /// <summary>根据本轮剩余树脂和每项保留数计算安全上限。</summary>
+ /// <summary>将保留量从可用点数扣除。次数是实际领奖上限，不能用它推算已消耗树脂。</summary>
+ static int Spendable(int resin,int reserve){
+    Need(resin is >=0 and <=200 && reserve is >=0 and <=200,"树脂余额或保留量无效");
+    return Math.Max(0,resin-reserve)/20*20;
+ }
+
+ /// <summary>主目标、备选和幽境只允许使用原粹。每段携带实际可用点数和剩余次数两种上限。</summary>
+ static ResinUsage DailyUsage(DomainPlan plan,int count,int budget)=>new(){
+    Mode=ResinUsageMode.RunCount,RunCount=count,Allowed=new(){Original=true},
+    OriginalTier=plan.PreferOriginal40?OriginalResinTier.Prefer40:OriginalResinTier.Only20,
+    OriginalBudget=budget
+ };
+
+ /// <summary>只接受预算内可由 20/40 档构成的回执，不将奖励份数当作场次。</summary>
+ static bool ValidDailyCost(ResinUsage usage,ResinUsageReport report){
+    int n=report.ClaimCount, cost=report.Consumed.Original;
+    return report.Mode==ResinUsageMode.RunCount && n>=0 && n<=usage.RunCount &&
+       report.Claims.Original==n && cost%20==0 && cost>=20*n && cost<=usage.OriginalBudget &&
+       cost<=n*(usage.OriginalTier==OriginalResinTier.Only20?20:40) &&
+       report.Consumed.Condensed==0 && report.Consumed.Transient==0 && report.Consumed.Fragile==0;
+ }
+
+ /// <summary>以最低档计算最多可能的领奖次数。实际停止由已消费点数和次数共同决定。</summary>
  static int Capacity(int resin,int reserve,int cap)=>Math.Min(Math.Max(0,resin-reserve)/20,cap==0?10:cap);
+
+ /// <summary>模拟从手册预算到回执的实际选档，覆盖旧配置、保留量、次数、尾场及材料需求。</summary>
+ static void TestDailyTiers(){
+   var plan=JsonSerializer.Deserialize<DomainPlan>("{}");
+   Need(plan.PreferOriginal40,"旧配置必须自动启用优先40");
+   int[] Sim(int before,int reserve=0,int cap=0,bool prefer=true,int? demand=null,bool downgrade=false){
+     plan.PreferOriginal40=prefer;
+     int count=Capacity(before,reserve,cap);
+     if(count==0)return [];
+     var usage=DailyUsage(plan,count,Spendable(before,reserve));
+     var selector=new ResinClaimSelector(usage,AutoDomainTask.ResinCapability);
+     var claims=new List<int>();
+     while(!selector.IsTargetReached){
+       int cost=selector.NextOriginalCost(demand);
+       if(cost==0)break;
+       if(downgrade)cost=20;
+       selector.RecordClaim(ResinKind.Original,cost);
+       claims.Add(cost);
+       demand-=cost;
+     }
+     var report=selector.BuildReport(ResinStopReason.TargetReached);
+     Need(ValidDailyCost(usage,report)&&report.Consumed.Original==claims.Sum()&&report.ClaimCount==claims.Count,"点数或次数异常");
+     return claims.ToArray();
+   }
+   Need(Sim(129).SequenceEqual(new[]{40,40,40})&&Sim(110).SequenceEqual(new[]{40,40,20}),"双倍和尾场错误");
+   Need(Sim(39).SequenceEqual(new[]{20})&&Sim(40).SequenceEqual(new[]{40})&&Sim(19).Length==0,"档位边界错误");
+   Need(Sim(80,21).SequenceEqual(new[]{40})&&Sim(100,40).SequenceEqual(new[]{40,20})&&Sim(39,20).Length==0,"未保留树脂");
+   Need(Sim(200,cap:2).SequenceEqual(new[]{40,40})&&Sim(60,prefer:false).SequenceEqual(new[]{20,20,20}),"挑战上限或20档异常");
+   Need(Sim(100,demand:20).SequenceEqual(new[]{20})&&Sim(120,demand:60).SequenceEqual(new[]{40,20}),"培养尾场超刷");
+   Need(Sim(80,downgrade:true).SequenceEqual(new[]{20,20,20,20}),"退档后过早停止");
+   Need(ResinRewardPrompt.ConfirmedOriginalTier("原粹树脂×40使用")==40 &&
+        ResinRewardPrompt.ConfirmedOriginalTier("原粹树脂20使用")==20 &&
+        ResinRewardPrompt.ConfirmedOriginalTier("原粹树脂20/40使用")==null &&
+        ResinRewardPrompt.ConfirmedOriginalTier("原粹树脂120使用")==null,"档位识别保护失败");
+   Need(VerifiedDomainCost(129,10,120,TimeSpan.FromMinutes(6))&&!VerifiedDomainCost(129,30,120,TimeSpan.FromMinutes(6)),"自然恢复校验错误");
+   Console.WriteLine("双倍、尾场、保留量、次数、培养需求与回执校验通过");
+ }
 
  /// <summary>无游戏的战斗参数回归检查。</summary>
  static void TestDomainPlan(){
@@ -90,7 +149,7 @@ internal static partial class Lab {
       }
    }
    Console.WriteLine($"可选秘境 {DomainCatalog.Dungeons.Count}，可选库存材料 {DomainCatalog.Items.Count}，默认、指定、库存及备选验证通过");
-   Console.WriteLine("主仓自动秘境、自选天赋、备选前置核验、原粹20及次数限制通过");
+   Console.WriteLine("主仓自动秘境、自选天赋、备选前置核验、原粹档位及次数限制通过");
  }
 
  /// <summary>只在已绑定的后台会话中运行原生秘境，窗口状态变化即取消。</summary>
@@ -107,9 +166,7 @@ internal static partial class Lab {
      var result=job.GetAwaiter().GetResult();
      Need(result.Kind==SoloTaskResultKind.Succeeded && result.Data!=null,"秘境未确认完成 "+result.Kind);
      var r=result.Data!.Resin;
-     Need(r.ClaimCount<=options.DomainRoundNum && r.Claims.Original==r.ClaimCount &&
-          r.Consumed.Original==20*r.ClaimCount && r.Consumed.Condensed==0 &&
-          r.Consumed.Transient==0 && r.Consumed.Fragile==0,"秘境树脂结算异常");
+     Need(ValidDailyCost(options.ResinUsage,r) && r.ClaimCount<=options.DomainRoundNum,"秘境树脂结算异常");
      return r;
    }finally{
      cancel.Cancel();
@@ -123,22 +180,33 @@ internal static partial class Lab {
     =>left>0&&choice.Planning&&plan.Fallback.Mode!="stop"&&actual.GuideFinished&&
       (choice.Mode!="talent"||FamiliesReady(actual));
 
- /// <summary>不绑定角色时，直接读取手册秘境页右上角树脂，避免依赖培养角色仍在列表。</summary>
- static int BookResin(){
+ /// <summary>在两个独立画面交叉读取余额，只允许期间自然恢复一点。失败也不重新进本。</summary>
+ static int BookResin(bool probe=false){
    World();K("F1",1240);var book=Page("BudgetBook","委托","秘境");
+   int previous=HandbookBalance(book);
    Button(book,"秘境",118,198,182,247);
-   var domains=Page("BudgetDomains","秘境","圣遗物");
-   int Amount(string text){
-     var m=Regex.Match(text,@"7\d\d,1[01]\d:(\d{1,3})/200\b");
-     return m.Success?int.Parse(m.Groups[1].Value):-1;
+   int amount=-1;
+   for(int i=0;i<3;i++){
+      if(i>0)Thread.Sleep(550);
+      var text=Page((probe?"EventBudget":"BudgetDomains")+i,"秘境","圣遗物");
+      int candidate=HandbookBalance(text);
+      if(candidate<0)continue;
+      if(previous>=0 && candidate-previous is 0 or 1){amount=candidate;break;}
+      if(previous>=0)Console.WriteLine("手册树脂读数不一致，重新取样");
+      previous=candidate;
    }
-   int amount=Amount(domains);
-   if(amount<0)amount=Amount(Page("BudgetRetry","秘境","圣遗物"));
-   Need(amount is >=0 and <=200,"手册树脂无法核实");
-   var previous=Amount(book);
-   Need(previous<0||amount-previous is 0 or 1,"手册树脂读数不一致");
-   Back();Console.WriteLine($"秘境树脂余额 {amount}/200");
+   // 已定位到手册，先返回大世界再报告核验结果，避免因读数失败滞留在菜单。
+   Back();
+   Need(amount>=0,"手册树脂余额无法交叉核实，禁止重复挑战");
+   if(!probe)Console.WriteLine($"秘境树脂余额 {amount}/200");
    return amount;
+ }
+
+ /// <summary>结算差额只接受与原生回执及经过时间一致的自然恢复量。</summary>
+ static bool VerifiedDomainCost(int before,int after,int cost,TimeSpan duration){
+   if(before is <0 or >200 || after is <0 or >200 || cost<0 || cost%20!=0 || duration<TimeSpan.Zero)return false;
+   int recovered=after-before+cost;
+   return recovered>=0 && recovered<=Math.Ceiling(duration.TotalMinutes/8);
  }
 
  /// <summary>从任务快照解析工作日，主目标与备选共同遵守次数和原粹预算。</summary>
@@ -186,7 +254,7 @@ internal static partial class Lab {
      before=after;
      return report.ClaimCount;
    }
-   var primary=DomainOptions(plan,first,budget);
+   var primary=DomainOptions(plan,first,budget,Spendable(before,reserve));
    var remaining=budget-Run(primary,first);
    if(!CanFollow(plan,first,primary,remaining)){
       if(first.Mode=="talent"&&remaining>0&&plan.Fallback.Mode!="stop"&&!FamiliesReady(primary))
@@ -194,6 +262,6 @@ internal static partial class Lab {
       return;
    }
    var count=Capacity(before,reserve,remaining);
-   if(count>0)Run(DomainOptions(plan,plan.Fallback,count),plan.Fallback);
+   if(count>0)Run(DomainOptions(plan,plan.Fallback,count,Spendable(before,reserve)),plan.Fallback);
  }
 }

@@ -57,6 +57,54 @@ public class LowerHeadThenWalkToTask
         }.InitTemplate();
     }
 
+#if MACOS
+    /// <summary>幽境战后固定俯视，按宝箱相对方向短移。PlayCover 转动镜头有延迟，不依赖准星恰好越过目标。</summary>
+    internal async Task<bool> ApproachRewardAsync(CancellationToken ct)
+    {
+        var timer = Stopwatch.StartNew();
+        var lost = 0;
+        for (int i = 0; i < 48 && timer.ElapsedMilliseconds < _timeoutMilliseconds; ++i)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (i < 3)
+                InputHub.Foreground.Mouse.MoveMouseBy(0, 800);
+            await _runtime.Delay(i < 3 ? 350 : 175, ct);
+            using var frame = _runtime.CaptureToRectArea();
+            var prompt = Bv.FindFKeyText(frame);
+            if (prompt.Contains("激活") || prompt.Contains("地脉之花")) return true;
+            if (i < 2) continue;
+            using var point = frame.Find(_trackPoint);
+            if (point.IsEmpty())
+            {
+                if (++lost >= 10) break;
+                if (lost == 3 || lost == 6) InputHub.Foreground.Mouse.MoveMouseBy(100, 800);
+                continue;
+            }
+            lost = 0;
+            var dx = point.X + point.Width / 2 - frame.Width / 2;
+            var dy = point.Y + point.Height / 2 - frame.Height / 2;
+            int ax = Math.Abs(dx), ay = Math.Abs(dy);
+            if (Math.Max(ax, ay) < 32 * AssetScale) continue;
+            var vertical = dy > 0 ? GIActions.MoveBackward : GIActions.MoveForward;
+            var horizontal = dx > 0 ? GIActions.MoveRight : GIActions.MoveLeft;
+            var forward = ay * 2 >= ax;
+            var strafe = ax * 2 >= ay;
+            try
+            {
+                if (forward) InputHub.Foreground.SimulateAction(vertical, KeyType.KeyDown);
+                if (strafe) InputHub.Foreground.SimulateAction(horizontal, KeyType.KeyDown);
+                await _runtime.Delay(Math.Max(ax, ay) > 235 * AssetScale ? 420 : 175, ct);
+            }
+            finally
+            {
+                if (forward) InputHub.Foreground.SimulateAction(vertical, KeyType.KeyUp);
+                if (strafe) InputHub.Foreground.SimulateAction(horizontal, KeyType.KeyUp);
+            }
+        }
+        return false;
+    }
+#endif
+
     public async Task<bool> Start(CancellationToken ct)
     {
         using var initialCapture = _runtime.CaptureToRectArea();
