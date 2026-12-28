@@ -6,6 +6,7 @@ using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Simulator.Extensions;
 using BetterGenshinImpact.GameTask.Runtime;
+using BetterGenshinImpact.GameTask.Common.Reward;
 using BetterGenshinImpact.GameTask.SoloTask;
 using OpenCvSharp;
 using Vanara.PInvoke;
@@ -40,8 +41,27 @@ internal static class MacMailRewards
         return (title.Contains("邮箱") || title.Contains("邮件数")) && title.Contains("邮件珍藏盒");
     }
 
+    /// <summary>奖励弹窗已确认。识别失败时保留已领取状态，禁止重复提交。</summary>
+    internal static SoloTaskResult<ClaimMailRewardsData> Received(Mat frame)
+    {
+        var data = new ClaimMailRewardsData { Claimed = true };
+        try
+        {
+            data.Rewards = RewardSummary.From(RewardResultRecognizer.Instance.RecognizeMail(frame));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 模型不可用也不能把已到账的邮件判为失败。不要把异常中的路径写入结果。
+        }
+
+        var items = data.Rewards.Items;
+        var detail = items.Count == 0 ? "物品未识别" :
+            "图标识别结果（仅当前页） " + string.Join("、", items.Select(item => $"{item.Name} ×{item.Count}"));
+        return SoloTaskResult.Success(data, $"已领取邮件附件，{detail}。");
+    }
+
     /// <summary>区分已领完和本次领取，两者都要求有游戏反馈。未收到回执时不重试。</summary>
-    internal static async Task<SoloTaskResult<NoData>> ClaimAsync(GameRuntime runtime, ReturnMainUiTask back, CancellationToken ct)
+    internal static async Task<SoloTaskResult<ClaimMailRewardsData>> ClaimAsync(GameRuntime runtime, ReturnMainUiTask back, CancellationToken ct)
     {
         if (runtime.SystemInfo.GameScreenSize.Width != 1920 || runtime.SystemInfo.GameScreenSize.Height != 1080)
             return SoloTaskResult.Unverified("未取得标准化游戏画面，未点击邮件。");
@@ -70,15 +90,17 @@ internal static class MacMailRewards
                 using var feedback = runtime.CaptureToRectArea();
                 var image = feedback.SrcMat;
                 if (Text(image, new Rect(460, 450, 1000, 180)).Contains("邮箱内附件已全部领取完毕"))
-                    return SoloTaskResult.Success("邮件附件此前已全部领取。");
+                    return SoloTaskResult.Success(new ClaimMailRewardsData(), "邮件附件此前已全部领取。");
                 if (Text(image, new Rect(640, 100, 640, 340)).Contains("获得") &&
                     Text(image, new Rect(640, 666, 640, 374)).Contains("空白区域"))
                 {
+                    var receipt = Received(image);
+                    ct.ThrowIfCancellationRequested();
                     InputHub.Background.Keyboard.KeyPress(User32.VK.VK_ESCAPE);
                     await runtime.Delay(1100, ct);
                     using var after = runtime.CaptureToRectArea();
-                    if (Inbox(after.SrcMat)) return SoloTaskResult.Success("已领取邮件附件，已核对奖励弹窗。");
-                    break;
+                    if (Inbox(after.SrcMat)) return receipt;
+                    return new(SoloTaskResultKind.Partial, receipt.Message + "未确认返回邮箱。", "mail_return_unverified", receipt.Data);
                 }
                 await runtime.Delay(185, ct);
             }

@@ -34,6 +34,27 @@ public class RewardResultRecognizer
     private static readonly Scalar RewardMaskLower = new(0, 0, 190);
     private static readonly Scalar RewardMaskUpper = new(179, 20, 249);
 
+    /// <summary>秘境和首领奖励卡片的默认区域，1080p。</summary>
+    internal static readonly Rect DefaultCardBand = new(220, 444, 1480, 220);
+
+    /// <summary>邮件弹窗的卡片约从 y=434 开始，需要比秘境更高的区域。</summary>
+    internal static readonly Rect MailCardBand = new(220, 424, 1480, 220);
+
+    /// <summary>仅读取已经确认的弹窗帧，不拖动、另行截图或保存信件。数量不明时不按一件推算。</summary>
+    internal Dictionary<string, int> RecognizeMail(Mat frame)
+    {
+        if (frame.Empty() || frame.Width != 1920 || frame.Height != 1080) return [];
+        using var band = new Mat(frame, MailCardBand);
+        var cards = DetectCardRects(band);
+        if (cards.Count == 0) return [];
+        using var icons = ItemIconRecognizerFactory.CreateConfigured();
+        var rewards = RecognizeRewards(band, cards, icons, requireReliableCounts: true);
+        return rewards.Where(r => !string.IsNullOrWhiteSpace(r.Name))
+            .GroupBy(r => r.Name!)
+            .Where(group => group.All(r => r.Count > 0))
+            .ToDictionary(group => group.Key, group => group.Sum(r => r.Count));
+    }
+
     /// <summary>
     /// 单张奖励卡片的识别中间结果。
     /// </summary>
@@ -249,7 +270,7 @@ public class RewardResultRecognizer
     /// <returns>本页奖励与卡片位置。</returns>
     private RewardPageRecognitionResult RecognizeRewardPage(ImageRegion screen, IItemIconRecognizer iconRecognizer, bool requireReliableCounts = false)
     {
-        using var bandMat = new Mat(screen.SrcMat, new Rect(220, 444, 1480, 220));
+        using var bandMat = new Mat(screen.SrcMat, DefaultCardBand);
         var cardRects = DetectCardRects(bandMat);
         var recognizedRewards = RecognizeRewards(bandMat, cardRects, iconRecognizer, requireReliableCounts: requireReliableCounts);
         return new RewardPageRecognitionResult(recognizedRewards, cardRects);
@@ -310,7 +331,7 @@ public class RewardResultRecognizer
             const int labelHeight = 22;
             const int labelTopPadding = labelHeight + 4;
 
-            using var bandMat = new Mat(screenMat, new Rect(220, 444, 1480, 220));
+            using var bandMat = new Mat(screenMat, DefaultCardBand);
             using var debugMat = new Mat();
             Cv2.CopyMakeBorder(bandMat, debugMat, labelTopPadding, 0, 0, 0, BorderTypes.Constant, Scalar.Black);
 

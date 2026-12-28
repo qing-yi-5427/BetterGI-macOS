@@ -1,4 +1,4 @@
-﻿using BetterGenshinImpact.Core.Input;
+using BetterGenshinImpact.Core.Input;
 using System;
 using System.Linq;
 using System.Threading;
@@ -18,7 +18,7 @@ namespace BetterGenshinImpact.GameTask.Common.Job;
 /// 领取邮件奖励
 /// </summary>
 [SoloTaskInfo(TaskId, "领取邮件", Group = "日常奖励", Order = 110, OneDragonOrder = 1)]
-public class ClaimMailRewardsTask : ISoloTask<NoParam, NoData>
+public class ClaimMailRewardsTask : ISoloTask<NoParam, ClaimMailRewardsData>
 {
     /// <summary>
     /// 任务标识。
@@ -51,8 +51,8 @@ public class ClaimMailRewardsTask : ISoloTask<NoParam, NoData>
     /// </summary>
     /// <param name="param">空参数</param>
     /// <param name="ct">取消令牌</param>
-    /// <returns>流程正常结束返回 Unverified（无法确认奖励是否真正到账）</returns>
-    public async Task<SoloTaskResult<NoData>> RunAsync(NoParam param, CancellationToken ct)
+    /// <returns>PlayCover 依据领取回执返回状态与可核实的物品。</returns>
+    public async Task<SoloTaskResult<ClaimMailRewardsData>> RunAsync(NoParam param, CancellationToken ct)
     {
         await _returnMainUiTask.Start(ct);
 
