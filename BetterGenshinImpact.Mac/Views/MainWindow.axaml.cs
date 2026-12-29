@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
@@ -9,7 +10,10 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using BetterGenshinImpact.Core.Script.Dependence.Model.TimerConfig;
+using BetterGenshinImpact.GameTask;
 using BetterGenshinImpact.GameTask.AutoPathing;
+using BetterGenshinImpact.GameTask.AutoPick;
 using BetterGenshinImpact.Mac.Platform;
 using BetterGenshinImpact.Mac.Services;
 using FluentAvalonia.UI.Controls;
@@ -27,6 +31,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        RouteTravelOptions.Initialize(RouteTravel);
 
         _engine = App.GetService<MacEngineService>()!;
         _logger = App.GetLogger<MainWindow>();
@@ -71,6 +76,8 @@ public partial class MainWindow : Window
             var cfg = _engine.Config;
             ToggleAutoPick.IsChecked = cfg.AutoPickConfig.Enabled;
             PickModeCombo.SelectedIndex = cfg.AutoPickConfig.Mode == BetterGenshinImpact.GameTask.AutoPick.AutoPickMode.Whitelist ? 1 : 0;
+            ToggleScrollPick.IsChecked = cfg.AutoPickConfig.ScrollPickEnabled;
+            RefreshScrollPickRow();
             GameLangCombo.SelectedIndex = cfg.OtherConfig.GameCultureInfoName switch
             {
                 "zh-Hant" => 1,
@@ -280,12 +287,21 @@ public partial class MainWindow : Window
         if (_syncingToggles) return;
         var cfg = _engine.Config;
         cfg.AutoPickConfig.Enabled = ToggleAutoPick.IsChecked == true;
+        cfg.AutoPickConfig.ScrollPickEnabled = ToggleScrollPick.IsChecked == true;
+        RefreshScrollPickRow();
         cfg.AutoSkipConfig.Enabled = ToggleAutoSkip.IsChecked == true;
         cfg.QuickTeleportConfig.Enabled = ToggleQuickTeleport.IsChecked == true;
         cfg.AutoFishingConfig.Enabled = ToggleAutoFishing.IsChecked == true;
         cfg.AutoEatConfig.Enabled = ToggleAutoEat.IsChecked == true;
         _engine.SaveConfig();
         _logger.LogInformation("已更新实时触发器配置。");
+    }
+
+    /// <summary>保留用户选择，黑名单模式下隐藏开关，关闭自动拾取时禁用开关。</summary>
+    private void RefreshScrollPickRow()
+    {
+        ScrollPickRow.IsVisible = PickModeCombo.SelectedIndex == 1;
+        ToggleScrollPick.IsEnabled = ToggleAutoPick.IsChecked == true;
     }
 
     private void OnPickModeChanged(object? sender, SelectionChangedEventArgs e)
@@ -295,6 +311,7 @@ public partial class MainWindow : Window
             ? BetterGenshinImpact.GameTask.AutoPick.AutoPickMode.Whitelist
             : BetterGenshinImpact.GameTask.AutoPick.AutoPickMode.Blacklist;
         _engine.Config.AutoPickConfig.Mode = mode;
+        RefreshScrollPickRow();
         _engine.SaveConfig();
         _logger.LogInformation("自动拾取模式已切换为：{Mode}", mode);
     }
@@ -409,10 +426,31 @@ public partial class MainWindow : Window
             return;
         }
         var fullPath = Path.Combine(AppContext.BaseDirectory, "User", "AutoPathing", relPath);
-        _engine.RunSoloTaskAsync($"地图追踪: {relPath}", (rt, ct) =>
+        // 在界面线程取得本次路线的选择，运行中更改只影响下一条路线。
+        var travel = RouteTravelOptions.Selection(RouteTravel);
+        // 仅在用户明确选择时为这条路线借用拾取触发器。进入任务后不再访问 UI。
+        var scrollPick = PathingScrollPick.IsChecked == true;
+        if (scrollPick && _engine.Config.AutoPickConfig is not { Enabled: true, Mode: AutoPickMode.Whitelist })
+        {
+            _logger.LogWarning("请在实时触发中开启自动拾取并选择白名单模式，或取消路线滚轮拾取。");
+            return;
+        }
+        _engine.RunSoloTaskAsync($"地图追踪: {relPath}", async (rt, ct) =>
         {
             var task = BetterGenshinImpact.GameTask.AutoPathing.Model.PathingTask.BuildFromFilePath(fullPath);
-            return new PathExecutor(rt, _engine.Config, ct).Pathing(task);
+            ct.ThrowIfCancellationRequested();
+            using var route = scrollPick ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
+            using var pickup = route == null ? null : TaskTriggerDispatcher.Instance().AddTrigger("AutoPick",
+                new AutoPickExternalConfig { ScrollPick = true, RouteCancellation = route.Token });
+            try
+            {
+                await new PathExecutor(rt, _engine.Config, ct) { RouteHurryOnAvatar = travel }.Pathing(task);
+            }
+            finally
+            {
+                // 释放租约只能阻止新帧，仍在处理的帧也必须停止发送输入。
+                route?.Cancel();
+            }
         });
     }
 

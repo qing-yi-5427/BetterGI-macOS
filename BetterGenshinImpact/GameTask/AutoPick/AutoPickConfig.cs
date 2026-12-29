@@ -71,6 +71,10 @@ namespace BetterGenshinImpact.GameTask.AutoPick
         [ObservableProperty]
         private bool _whitelistModeDoNotPickEnabled = true;
 
+        /// <summary>仅在实时触发的白名单模式中启用滚轮选行，路线由独立开关控制。</summary>
+        [ObservableProperty]
+        private bool _scrollPickEnabled = false;
+
         /// <summary>
         /// 兼容旧版白名单开关，读取后迁移到黑名单模式的拾取规则。
         /// </summary>

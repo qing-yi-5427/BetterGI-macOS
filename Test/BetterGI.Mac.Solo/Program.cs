@@ -1,4 +1,6 @@
+using BetterGenshinImpact.GameTask.AutoPathing.Model;
 using Avalonia;
+using BetterGenshinImpact.GameTask.AutoPathing;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -59,6 +61,39 @@ void Reject(Action action, string name)
 
 try
 {
+    // 加载真实路线所用的字段名。移动方式丢失会导致赶路技能始终无法触发。
+    var routeJson = """
+        {"info":{"bgi_version":"0.40.0"}, "positions":[
+            {"move_mode":"dash","action_params":"a"},
+            {"moveMode":"run","actionParams":"b"},
+            {}, // 默认步行
+        ]}
+        """;
+    var parsedRoute = PathingTask.BuildFromJson(routeJson);
+    Check(parsedRoute.Info.BgiVersion == "0.40.0", "识别主仓路线版本");
+    Check(parsedRoute.Positions[0] is { MoveMode: "dash", ActionParams: "a" }, "读取主仓移动方式及动作参数");
+    Check(parsedRoute.Positions[1] is { MoveMode: "run", ActionParams: "b" }, "读取旧版移动方式及动作参数");
+    Check(parsedRoute.Positions[2].MoveMode == "walk", "未指定时采用步行");
+    var savedRoute = System.Text.Json.JsonSerializer.Serialize(parsedRoute, PathRecorder.JsonOptions);
+    Check(savedRoute.Contains("\"move_mode\"") && !savedRoute.Contains("\"moveMode\""), "仅写入主仓字段");
+    // 手动赶路选择必须跟随主仓，且不跨窗口启用。
+    var travel = new ComboBox();
+    RouteTravelOptions.Initialize(travel);
+    Check(RouteTravelOptions.Selection(travel) == "", "普通移动默认不放技能");
+    foreach (var name in new[] { "自动", "安娜丝塔夏" })
+    {
+        travel.SelectedItem = name;
+        Check(RouteTravelOptions.Selection(travel) == name, "赶路角色选择 " + name);
+    }
+    travel.SelectedIndex = -1;
+    Check(RouteTravelOptions.Selection(travel) == "", "取消赶路角色");
+    var another = new ComboBox();
+    RouteTravelOptions.Initialize(another);
+    Check(another.SelectedIndex == 0, "新窗口不沿用手动赶路");
+    Check(PathExecutor.ClassifyAnastasyaIcon(.86, .23) == PathExecutor.AnastasyaESkillIconState.Normal, "赶路普通图标");
+    Check(PathExecutor.ClassifyAnastasyaIcon(.35, .93) == PathExecutor.AnastasyaESkillIconState.Transformed, "赶路变身图标");
+    foreach (var (normal, transformed) in new[] { (.7, .3), (.8, .8), (double.NaN, .9), (.2, double.PositiveInfinity) })
+        Check(PathExecutor.ClassifyAnastasyaIcon(normal, transformed) == PathExecutor.AnastasyaESkillIconState.Unknown, "不明确图标不切换");
     var cards = MacSoloCatalog.Create(config);
     var plans = new List<MacSoloPlan>();
     Check(cards.Length == 19, "卡片数");
@@ -152,6 +187,8 @@ try
     using var runtime = new GameRuntime(GameRuntimeKind.Win32Window, fake, new ScreenCaptureKitGameCapture(),
         new NoInput(), new SystemInfo(fake.Viewport, mask), mask, new NoOpMaskWindowMapState());
     Check(GameTaskManager.CreateTriggers(runtime,config).Count > 0, "构造截屏触发器");
+    InputFeedbackReplay.Verify(runtime, config, Check);
+    ScrollPickReplay.Verify(runtime, Check);
     foreach (var plan in plans)
     {
         Console.WriteLine("构造 " + plan.Task.TaskId);

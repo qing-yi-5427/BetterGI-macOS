@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterGenshinImpact.Core.Input;
@@ -204,11 +206,32 @@ namespace BetterGenshinImpact.GameTask.AutoPathing
 {
     public static class PathRecorder
     {
+        /// <summary>读写主仓路线，同时兼容旧版 macOS 导出的驼峰字段。</summary>
         public static readonly JsonSerializerOptions JsonOptions = new()
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+            ReadCommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
             WriteIndented = true,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddLegacyNames } }
         };
+
+        /// <summary>旧字段只参与反序列化，避免保存时重复写入两套名称。</summary>
+        private static void AddLegacyNames(JsonTypeInfo type)
+        {
+            if (type.Kind != JsonTypeInfoKind.Object || type.Type.Namespace != typeof(Model.Waypoint).Namespace)
+                return;
+            foreach (var field in type.Properties.ToArray())
+            {
+                if (field.Set == null || field.AttributeProvider is not PropertyInfo property) continue;
+                var name = JsonNamingPolicy.CamelCase.ConvertName(property.Name);
+                if (name == field.Name || type.Properties.Any(p => p.Name == name)) continue;
+                var alias = type.CreateJsonPropertyInfo(field.PropertyType, name);
+                alias.Set = field.Set;
+                type.Properties.Add(alias);
+            }
+        }
+
         public static bool IsRecording => false;
         public static void Start() { }
         public static void Stop() { }

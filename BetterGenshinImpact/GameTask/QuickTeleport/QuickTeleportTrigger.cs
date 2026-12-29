@@ -1,4 +1,5 @@
 using BetterGenshinImpact.Core.Config;
+using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
 using BetterGenshinImpact.GameTask.Common;
@@ -13,6 +14,7 @@ using System.Linq;
 using System.Windows.Forms;
 using BetterGenshinImpact.GameTask.Common.BgiVision;
 using BetterGenshinImpact.GameTask.Runtime;
+using Vanara.PInvoke;
 
 namespace BetterGenshinImpact.GameTask.QuickTeleport;
 
@@ -29,7 +31,8 @@ internal class QuickTeleportTrigger : ITaskTrigger
 
     private DateTime _prevClickOptionButtonTime = DateTime.MinValue;
 
-    // private DateTime _prevClickTeleportButtonTime = DateTime.MinValue;
+    // 同一张传送面板停留时不连续发送确认键。
+    private long? _lastConfirmTick;
     private DateTime _prevExecute = DateTime.MinValue;
 
     /// <summary>
@@ -127,20 +130,23 @@ internal class QuickTeleportTrigger : ITaskTrigger
         }
     }
 
-    private bool CheckTeleportButton(ImageRegion imageRegion)
+    /// <summary>
+    /// 检查是否出现传送按钮，出现时按 F 确认传送
+    /// </summary>
+    /// <param name="imageRegion">大地图截图</param>
+    /// <returns>是否识别到传送按钮</returns>
+    internal bool CheckTeleportButton(ImageRegion imageRegion)
     {
-        var hasTeleportButton = false;
-        imageRegion.Find(GetRecognitionObject("TeleportButton", imageRegion), ra =>
+        using var match = imageRegion.Find(GetRecognitionObject("TeleportButton", imageRegion));
+        if (match.IsEmpty()) return false;
+        var now = Environment.TickCount64;
+        if (_lastConfirmTick is not { } last || now - last >= 1000)
         {
-            ra.Click();
-            hasTeleportButton = true;
-            // if ((DateTime.Now - _prevClickTeleportButtonTime).TotalSeconds > 1)
-            // {
-            //     TaskControl.Logger.LogInformation("快速传送：传送");
-            // }
-            // _prevClickTeleportButtonTime = DateTime.Now;
-        });
-        return hasTeleportButton;
+            // 用 F 代替点击传送按钮，不移动鼠标；与 TpTask 的传送确认方式一致。
+            InputHub.Foreground.Keyboard.KeyPress(User32.VK.VK_F);
+            _lastConfirmTick = now;
+        }
+        return true;
     }
 
     /// <summary>
