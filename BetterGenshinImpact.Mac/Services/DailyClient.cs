@@ -139,6 +139,7 @@ public sealed class DailyClient
         info.Environment["LANG"] = "en_US.UTF-8";
         if (flow != null) info.Environment["BGI_FLOW"] = flow;
         info.ArgumentList.Add("-I");
+        info.ArgumentList.Add("-B");
         info.ArgumentList.Add("-u");
         info.ArgumentList.Add(Tool);
         foreach (var arg in args) info.ArgumentList.Add(arg);

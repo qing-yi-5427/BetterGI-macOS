@@ -25,11 +25,21 @@ public class Global
         ReadCommentHandling = JsonCommentHandling.Skip,
     };
 
+    /// <summary>仅由分离只读资源的客户端指定，其他运行环境沿用原来的工作路径。</summary>
+    public static string? ResourcePath { get; set; }
+
     public static string Absolute(string relativePath)
     {
         if (Path.DirectorySeparatorChar != '\\')
         {
             relativePath = relativePath.Replace('\\', Path.DirectorySeparatorChar);
+        }
+        if (ResourcePath is { } resources)
+        {
+            var separator = relativePath.IndexOf(Path.DirectorySeparatorChar);
+            var folder = separator < 0 ? relativePath : relativePath[..separator];
+            if (folder is "Assets" or "GameTask" or "dicts")
+                return Path.Combine(resources, relativePath);
         }
         return Path.Combine(StartUpPath, relativePath);
     }

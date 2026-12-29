@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Recognition.OpenCv;
@@ -82,7 +83,7 @@ public class GetGridIconsTask : ISoloTask<GetGridIconsParam, NoData>
         this.maxNumToGet = param.MaxNumToGet;
 
         int count = this.maxNumToGet ?? int.MaxValue;
-        string directory = Path.Combine(AppContext.BaseDirectory, "log/gridIcons", $"{this.gridScreenName}{DateTime.Now:yyyyMMddHHmmss}");
+        string directory = Path.Combine(Global.Absolute("log/gridIcons"), $"{this.gridScreenName}{DateTime.Now:yyyyMMddHHmmss}");
         Directory.CreateDirectory(directory);
 
         switch (this.gridScreenName)

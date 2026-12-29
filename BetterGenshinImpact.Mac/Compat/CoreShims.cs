@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Config;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -125,8 +126,8 @@ namespace BetterGenshinImpact.Core.Script
     public sealed class ScriptRepoUpdater
     {
         public static ScriptRepoUpdater Instance { get; } = new();
-        public static string CenterRepoPath => Path.Combine(AppContext.BaseDirectory, "User", "JsScript");
-        public static string ScriptUpdateBackupPath => Path.Combine(AppContext.BaseDirectory, "User", "Backup");
+        public static string CenterRepoPath => Path.Combine(Global.Absolute("User"), "JsScript");
+        public static string ScriptUpdateBackupPath => Path.Combine(Global.Absolute("User"), "Backup");
         public static string BackupPath => ScriptUpdateBackupPath;
         public static Dictionary<string, string> RepoChannels { get; } = new();
         public static bool IsUpdating => false;
@@ -394,7 +395,7 @@ namespace BetterGenshinImpact.ViewModel.Pages
     public sealed class OneDragonFlowViewModel { }
     public sealed class MapPathingViewModel
     {
-        public static string PathJsonPath => Path.Combine(AppContext.BaseDirectory, "User", "AutoPathing");
+        public static string PathJsonPath => Path.Combine(Global.Absolute("User"), "AutoPathing");
     }
     public sealed class TaskSettingsPageViewModel
     {

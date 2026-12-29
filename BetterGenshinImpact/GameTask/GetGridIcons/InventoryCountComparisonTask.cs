@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Input;
 using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
@@ -99,7 +100,7 @@ internal sealed class InventoryCountComparisonTask : ISoloTask<InventoryCountCom
         target = param.Target;
 
         // 每次运行使用独立目录，同时保存页面截图、CSV 和异常样本标准化图片。
-        string directory = Path.Combine(AppContext.BaseDirectory, "log", "InventoryCountComparison",
+        string directory = Path.Combine(Global.Absolute("log"), "InventoryCountComparison",
             DateTime.Now.ToString("yyyyMMddHHmmss"));
         Directory.CreateDirectory(directory);
         Directory.CreateDirectory(Path.Combine(directory, "normalized"));

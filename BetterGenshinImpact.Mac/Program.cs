@@ -38,10 +38,10 @@ public static class Program
         using var instance = TryOwnClient();
         if (instance == null) return 0;
 
-        // Ensure working directory is the app bundle/output directory so BetterGI relative Asset/User paths resolve.
-        Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-
-        var logDir = Path.Combine(AppContext.BaseDirectory, "log");
+        MacClientStorage.Initialize(AppContext.BaseDirectory,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Library", "Application Support", "BetterGI"));
+        var logDir = Global.Absolute("log");
         Directory.CreateDirectory(logDir);
 
         Log.Logger = new LoggerConfiguration()

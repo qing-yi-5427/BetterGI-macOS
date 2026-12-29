@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Config;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -172,7 +173,7 @@ public partial class MainWindow : Window
 
     private void RefreshPathingFiles()
     {
-        var dir = Path.Combine(AppContext.BaseDirectory, "User", "AutoPathing");
+        var dir = Path.Combine(Global.Absolute("User"), "AutoPathing");
         if (!Directory.Exists(dir))
         {
             PathingFilesList.ItemsSource = Array.Empty<string>();
@@ -425,7 +426,7 @@ public partial class MainWindow : Window
             _logger.LogWarning("请先选择一条地图追踪路线 (.json)。");
             return;
         }
-        var fullPath = Path.Combine(AppContext.BaseDirectory, "User", "AutoPathing", relPath);
+        var fullPath = Path.Combine(Global.Absolute("User"), "AutoPathing", relPath);
         // 在界面线程取得本次路线的选择，运行中更改只影响下一条路线。
         var travel = RouteTravelOptions.Selection(RouteTravel);
         // 仅在用户明确选择时为这条路线借用拾取触发器。进入任务后不再访问 UI。

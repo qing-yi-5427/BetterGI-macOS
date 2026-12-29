@@ -137,6 +137,8 @@ BetterGI · 更好的原神， 一个基于计算机视觉技术，意图让原�
 - PlayCover + 原神（`16:9` 窗口或全屏）+ 键鼠插件（推荐 [UnideskInput](https://github.com/viatearz/UnideskInput)）
 
 ### 编译与打包
+构建前请在登录钥匙串中准备名为 `BetterGI Local Dev` 的代码签名身份，或用 `BGI_CODESIGN_ID` 指定自己的签名身份。首次从临时签名迁移时请先备份旧包，再按 [macOS 更新说明](Docs/macOS.md) 操作。签名变化可能触发系统重新授权。
+
 ```bash
 # 1. 还原依赖（首次需要）
 dotnet restore BetterGenshinImpact.Mac/BetterGenshinImpact.Mac.csproj
@@ -147,8 +149,6 @@ dotnet restore BetterGenshinImpact.Mac/BetterGenshinImpact.Mac.csproj
 # 3. 启动应用
 open dist/BetterGI.app
 ```
-
-> **提示（避免每次重编重设权限）**：可在 macOS「钥匙串访问 → 证书助理 → 创建证书」中创建一张名称为 `BetterGI Local Dev` 的「自签名根证书 / 代码签名」证书。`build-mac-app.sh` 会自动使用该证书对 `dist/BetterGI.app` 签名，后续重新编译打包时录屏与辅助功能权限将永久保留。
 
 ### 使用前配置
 1. **UnideskInput 键鼠插件设置（关键）**：打开 UnideskInput 的 `Keyboard & Mouse` 设置，将以下三项从 `GCKeyboard` / `GCMouse` 切换为 **`AppKit`**（否则插件会忽略软件发送的虚拟点击与按键）：

@@ -4,7 +4,7 @@
 
 ## 编译
 
-使用 Apple Silicon Mac、Xcode Command Line Tools 和 arm64 版 .NET 10 SDK。首次构建需要从 NuGet 还原依赖。在仓库根目录运行以下命令。
+使用 Apple Silicon Mac、Xcode Command Line Tools、Python 3.11 和 arm64 版 .NET 10 SDK。在登录钥匙串中准备代码签名身份（默认名称为 `BetterGI Local Dev`），或设置 `BGI_CODESIGN_ID`。首次构建需要从 NuGet 还原依赖。在仓库根目录运行以下命令。
 
 ```bash
 ./build-mac-app.sh
@@ -26,6 +26,10 @@ open dist/BetterGI.app
 安装前可在下载目录运行 `shasum -a 256 UnideskInput.dylib`。发布文件的 SHA-256 为 `4ea7fe2cc31cc8aec0611140009ef6181cb36592ac2f6027ba99adddd684b7fa`。PlayCover 转换并签名后整份文件的摘要会变化，助手另外核对已安装文件的代码和数据、签名及本轮连接的进程。
 
 ### 从上一版更新
+
+升级前备份旧应用和本机配置。只在一条龙空闲时更新。原版采用临时签名时，请先核对旧包的来源，首次在原安装路径运行 `BGI_MIGRATE_ADHOC=1 ./build-mac-app.sh`。之后用同一身份执行常规构建。系统有可能要求再次授权录屏和辅助功能。仅需在隔离环境中做临时构建时可显式指定 `BGI_CODESIGN_ID=-`，不要用临时签名替换正式安装。
+
+脚本会验证新包和原签名要求，将旧包的 `Contents/MacOS/User` 和 `log` 迁移到当前用户的 Application Support 目录，再原子替换。存在同名不同内容的文件时会停止，请先备份并核对两份数据。如果旧包放在其他路径，请先将其完整复制到空的 `dist/BetterGI.app` 位置再构建，避免遗漏旧数据。不要直接修改包内文件。可用 `codesign --verify --deep --strict dist/BetterGI.app` 复核。首次运行只在用户目录不存在时复制清单中的内置范例。
 
 退出正在运行的助手，保留本地配置。在本仓库的 `main` 分支执行 `git pull --ff-only`。先按下文更新一条龙的 Python 环境，再执行 `./build-mac-app.sh` 重新生成应用。如果原来把应用复制到了其他位置，确认打开的是新构建。新代码已经随应用打包，无需设置其他助手的路径，也无需单独启动输入服务。
 
@@ -97,7 +101,7 @@ python3.11 -m venv "$config/venv"
 
 可以在用户目录的 `notify-template.json` 覆盖通知文案、顺序和隐藏项。可用字段见 [默认模板](../BetterGenshinImpact.Mac/Daily/notify-defaults.json)。推算和未核实提示会保留。
 
-- 配置和运行记录位于 `~/Library/Application Support/BetterGI-Daily/`。运行过程可能在 `runs/`、`worker/ref/` 和 `worker/logs/` 保存截图、操作记录及结果。请先脱敏再分享。客户端通用配置和日志还可能保存在应用包的 `Contents/MacOS/User/` 和 `log/`。
+- 配置和运行记录位于 `~/Library/Application Support/BetterGI-Daily/`。运行过程可能在 `runs/`、`worker/ref/` 和 `worker/logs/` 保存截图、操作记录及结果。请先脱敏再分享。客户端通用配置、路线与日志分别保存在 `~/Library/Application Support/BetterGI/User/` 和 `~/Library/Application Support/BetterGI/log/`，请勿提交这些目录。
 - 如需 QQ 私聊推送，在本地用户目录创建仅本人可读的 `push.yml`，填写 `qq_bot_app_id`、`qq_bot_client_secret` 和 `qq_bot_openid`。在仓库根目录运行下面的命令，核对接收人后再在方案中开启通知。此命令只保存本地接收人校验值，不发送消息。更换接收人前需自行核对并移走旧校验文件。
 - 自动诊断默认关闭。只有显式配置了环境变量 `BGI_DIAGNOSTIC_CLI` 指向兼容 Codex CLI 的本机可执行文件时，遇到异常才会将轮次编号与异常类型传给该程序。不要把密钥或接收人信息写入源代码。
 

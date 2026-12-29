@@ -34,14 +34,24 @@ using BetterGenshinImpact.Mac.Views;
 using Microsoft.Extensions.DependencyInjection;
 
 // 只装载控件、构造参数与临时配置。整个测试没有输入后端，不连接游戏或模型。
-Global.StartUpPath = Path.GetFullPath(args.Single());
+var appPath = Path.GetFullPath(args.Single());
+var packagedDecks = Path.GetFullPath(Path.Combine(appPath, "../Resources/Defaults/User/AutoGeniusInvokation"));
+var priorDirectory = Directory.GetCurrentDirectory();
+var scratch = Directory.CreateTempSubdirectory("bettergi-storage-");
+MacClientStorage.Initialize(appPath, scratch.FullName);
+var sentinel = Global.Absolute(@"User\config.json");
+File.WriteAllText(sentinel, "{}");
+MacClientStorage.Initialize(appPath, scratch.FullName);
+if (File.ReadAllText(sentinel) != "{}" || !sentinel.StartsWith(scratch.FullName + "/") ||
+    !Global.Absolute("log").StartsWith(scratch.FullName + "/") ||
+    !Global.Absolute("Assets").StartsWith(appPath + "/"))
+    throw new InvalidOperationException("客户端数据和资源路径检查失败");
 AppBuilder.Configure<Application>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
 Application.Current!.Styles.Add(new FluentAvaloniaTheme());
 var config = new AllConfig();
 // BaseTaskParam 从进程全局取游戏语言。仅注入测试对象，避免读取或写回真实配置。
 typeof(BetterGenshinImpact.Service.ConfigService).GetProperty("Config")!.SetValue(null, config);
 App.ServiceProvider = new ServiceCollection().AddLogging().AddSingleton(config).AddSingleton(GameTextService.Instance).BuildServiceProvider();
-var scratch = Directory.CreateTempSubdirectory("bettergi-solo-");
 var file = Path.Combine(scratch.FullName, "solo.json");
 var settings = new MacSoloSettings(file);
 var checkedCount = 0;
@@ -202,7 +212,9 @@ try
     var controller = new GeniusInvokationControl(runtime,duel.Config);
     foreach (var deck in cards[0].Fields.Single(f => f.Key == "deck").Choices!)
     {
-        var script = File.ReadAllText(Global.Absolute("User/AutoGeniusInvokation/" + deck));
+        var script = File.ReadAllText(Directory.Exists(packagedDecks)
+            ? Global.Absolute("User/AutoGeniusInvokation/" + deck)
+            : Path.Combine(appPath, "User/AutoGeniusInvokation", deck));
         Check(ScriptParser.Parse(runtime,duel.Config,controller,script) != null, "解析牌组 " + deck);
     }
     Check(RecognitionAssets.Get("AutoGeniusInvokation", "ConfirmButton", runtime.SystemInfo) != null, "牌组子目录模板");
@@ -386,7 +398,7 @@ try
     Check(File.ReadAllText(file) == "{", "损坏配置保留");
     Console.WriteLine($"通过 {checkedCount} 项断言，{cards.Length} 张卡片，{plans.Count} 种任务。");
 }
-finally { scratch.Delete(true); }
+finally { Directory.SetCurrentDirectory(priorDirectory); scratch.Delete(true); }
 
 
 /// <summary>不对应任何真实游戏进程的测试窗口。</summary>
