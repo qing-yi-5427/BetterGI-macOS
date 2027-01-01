@@ -905,6 +905,9 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         CurrentState = StygianState.BossSelect;
         await EnsureNextStateTransition(60000);
 
+        // TXT、自动匹配、JSON 和键鼠策略共用同一次开场等待。
+        await WaitForBattleReady();
+
         if (_entryCombatStrategyPath != null)
         {
             Logger.LogInformation($"{TaskName}：执行战斗策略(JSON/键鼠)");
@@ -914,7 +917,7 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         {
             // 初始化战斗
             var combatScenes = await InitializeCombatScenesLoop();
-            var combatCommands = await PrepareForBattleLoop(combatScenes);
+            var combatCommands = FindCombatScriptAndSwitchAvatar(combatScenes);
 
             Logger.LogInformation($"{TaskName}：执行战斗策略");
             await StartFight(combatScenes, combatCommands);
@@ -1098,7 +1101,8 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         CombatScenes? result = null;
         var found = await NewRetry.WaitForAction(_runtime, () =>
         {
-            result = new CombatScenes(_runtime, _config).InitializeTeam(_runtime.CaptureToRectArea());
+            using var frame = _runtime.CaptureToRectArea();
+            result = new CombatScenes(_runtime, _config).InitializeTeam(frame);
             return result.CheckTeamInitialized();
         }, _ct, 10, 500);
 
@@ -1110,16 +1114,21 @@ public class AutoStygianOnslaughtTask : StateMachineBase<StygianState, BvPage>, 
         return result;
     }
 
-    private async Task<List<CombatCommand>> PrepareForBattleLoop(CombatScenes combatScenes)
+    /// <summary>每次进入战场均重新确认队伍栏，过场期间不识别角色或发送输入。</summary>
+    private async Task WaitForBattleReady()
     {
-        var combatCommands = FindCombatScriptAndSwitchAvatar(combatScenes);
-        await _runtime.Delay(1500, _ct);
+        bool PartyVisible()
+        {
+            using var frame = _runtime.CaptureToRectArea();
+            return PartyAvatarSideIndexHelper.HasAnyIndexRect(frame) ||
+                   PartyAvatarSideIndexHelper.HasActiveAvatarArrow(frame);
+        }
 
-        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyDown);
-        await _runtime.Delay(1200, _ct);
-        InputHub.Foreground.SimulateAction(GIActions.MoveForward, KeyType.KeyUp);
-
-        return combatCommands;
+        await StygianBattleOpening.RunAsync(PartyVisible, _runtime.Delay,
+            (duration, token) => _runtime.SimulateHoldActionAsync(GIActions.MoveForward, duration, token), _ct);
+#if MACOS
+        if (_taskParam.BurstOnly) Console.WriteLine("幽境队伍栏已确认，开场等待与接近完成");
+#endif
     }
 
     private List<CombatCommand> FindCombatScriptAndSwitchAvatar(CombatScenes combatScenes)

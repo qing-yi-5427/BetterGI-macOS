@@ -1,3 +1,4 @@
+using BetterGenshinImpact.GameTask.AutoStygianOnslaught;
 using BetterGenshinImpact.Mac.Services;
 using System.Text.Json;
 
@@ -124,3 +125,29 @@ var reloaded = OneDragonPlans.Clone(mailTest);
 reloaded.Validate();
 if (reloaded.TaskDefinitions.ContainsValue("领取邮件")) throw new Exception("邮件开关没有保留");
 Console.WriteLine("邮件任务默认启用、删除与重新加载通过");
+
+// 两场独立进入，模拟过场、超时和倒计时内取消，不发送任何游戏输入。
+foreach (var frames in new[] { 1, 4, 50, 51, -1 })
+{
+    using var stop = new CancellationTokenSource();
+    var waits = new List<int>();
+    var moves = new List<int>();
+    int seen = 0;
+    Task Wait(int ms, CancellationToken token)
+    {
+        waits.Add(ms);
+        if (frames < 0 && ms == 2000) stop.Cancel();
+        return Task.CompletedTask;
+    }
+    try
+    {
+        await StygianBattleOpening.RunAsync(() => ++seen >= frames, Wait,
+            (ms, token) => { moves.Add(ms); return Task.CompletedTask; }, stop.Token);
+        if (frames is < 1 or > 50 || seen != frames || !moves.SequenceEqual(new[] { 1200 }) ||
+            !waits.SequenceEqual(Enumerable.Repeat(200, frames).Append(2000)))
+            throw new Exception("幽境开场顺序或时长错误");
+    }
+    catch (TimeoutException) when (frames == 51 && seen == 50 && moves.Count == 0) { }
+    catch (OperationCanceledException) when (frames == -1 && stop.IsCancellationRequested && moves.Count == 0) { }
+}
+Console.WriteLine("幽境首场、连续过场、最后一帧、超时及取消保护通过");

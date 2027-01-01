@@ -9,5 +9,6 @@
     <Compile Include="../../BetterGenshinImpact.Mac/Services/DailyPlan.cs" Link="DailyPlan.cs" />
     <Compile Include="../../BetterGenshinImpact.Mac/Services/OneDragonPlans.cs" Link="OneDragonPlans.cs" />
     <Compile Include="../../BetterGenshinImpact.Mac/Services/DomainPlan.cs" Link="DomainPlan.cs" />
+    <Compile Include="../../BetterGenshinImpact/GameTask/AutoStygianOnslaught/StygianBattleOpening.cs" Link="StygianBattleOpening.cs" />
   </ItemGroup>
 </Project>
