@@ -120,6 +120,47 @@ class RollupTest(unittest.TestCase):
             self.assertTrue(unknown)
             self.assertEqual(n,0)
 
+    def test_interrupted_after_another_tree(self):
+        """首场已记账，第二场在付款和档位日志之间中断；只按余额支持的唯一结果补记。"""
+        for cost,n in [(40,1),(60,2),(80,2)]:
+            old=['执行 domain',f'原粹树脂 {70+cost}/200','秘境目标 测试秘境',
+                 '秘境交互 石化古树，本段已记账 0 次','秘境领奖档位 1次 40点',
+                 '秘境交互 石化古树，本段已记账 1 次']
+            item=('20240106-080000',old)
+            prior,inferred,unknown=rollup.combine([item,item],'20240106-080620',self.after)
+            self.assertFalse(unknown)
+            self.assertEqual(inferred,n)
+            self.assertEqual(prior.count(f'推算秘境 天赋 {n}次 消耗 {cost}'),1)
+            model={}
+            report.summary(self.after,'测试',previous=prior,inferred=inferred,model=model)
+            self.assertEqual((model['cost'],model['rounds']),(cost+60,n+3))
+
+    def test_recovery_includes_interrupted_claim_once(self):
+        """恢复通知合并中断和复测两段，推算只作注明，不生成新的领奖回执。"""
+        old=['执行 domain','原粹树脂 150/200','秘境目标 测试秘境',
+             '秘境交互 石化古树，本段已记账 0 次','秘境领奖档位 1次 40点',
+             '秘境交互 石化古树，本段已记账 1 次']
+        self.incident('20240106-080000',old)
+        msg,claims=self.recover()
+        self.assertEqual(len(claims),1)
+        for text in ('天赋秘境 5 次','消耗 140，剩余 12/200','其中 2 次','推算'):
+            self.assertEqual(msg.count(text),1,msg)
+        self.assertFalse(self.recover()[1])
+
+    def test_interrupted_tree_requires_consistent_history(self):
+        """不凭余额推断额外场次，不覆盖原生回执，不跨目标或超过自然恢复上界。"""
+        old=['执行 domain','原粹树脂 150/200','秘境目标 测试秘境',
+             '秘境交互 石化古树，本段已记账 0 次','秘境领奖档位 1次 40点',
+             '秘境交互 石化古树，本段已记账 1 次']
+        for case in (old[:-1],old+[old[-1]],old[:-2]+old[-2:][::-1],old[:3]+old[4:],
+                     old+['秘境原生回执 1次 消耗 40 结算前 150']):
+            _,n,unknown=rollup.combine([('20240106-080000',case)],'20240106-080620',self.after)
+            self.assertEqual((n,unknown),(0,True))
+        for later in (['执行 resin']+self.after, [s.replace('71/200','73/200') for s in self.after],
+                      [s.replace('测试秘境','其他秘境') for s in self.after],self.after[:3]):
+            _,n,unknown=rollup.combine([('20240106-080000',old)],'20240106-080620',later)
+            self.assertEqual((n,unknown),(0,True))
+
     def test_bad_receipt(self):
         self.incident('20240106-080000',self.before+['秘境原生回执 1次 消耗 40 结算前 90'])
         msg,_=self.recover()

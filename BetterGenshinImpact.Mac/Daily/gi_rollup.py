@@ -71,6 +71,8 @@ def segments(rows):
         elif active is not None:
             if match:=TREE.fullmatch(row):
                 active['tree']=int(match[1])
+                # 同时记录到达古树时已有的档位条数，防止将乱序或重复记录当作新一场。
+                active.setdefault('prompts',[]).append((active['tree'],len(active.get('tiers',[]))))
             elif match:=TIER.fullmatch(row):
                 active.setdefault('tiers',[]).append(tuple(map(int,match.groups())))
             elif match:=RECEIPT.fullmatch(row):
@@ -96,8 +98,17 @@ def reconcile(segment,following,seconds):
         if tiers and (len(tiers)!=count or sum(t for _,t in tiers)!=cost):return None
     elif tiers:
         # 点击不等于扣费。只有相邻同目标的差额也吻合才计入推算。
-        choices=[(len(tiers),sum(t for _,t in tiers))]
-        if not valid_cost(*choices[0]):return None
+        count,cost=len(tiers),sum(t for _,t in tiers)
+        if not valid_cost(count,cost):return None
+        choices=[(count,cost)]
+        # 参考 ResinPlanRun.UpdateStock。最后一次付款可能早于档位日志落盘。
+        # 仅普通秘境逐场到树、档位交替完整且又到下一棵树时，允许多核对一笔。
+        # 下方仍要求同目标复测的实读差额唯一吻合，推算只用于通知。
+        if (int(verified[3])<=after and verified[1]!='幽境危战'
+                and not segment['target'].startswith('秘境目标 幽境危战')
+                and segment.get('prompts')==[(i,i) for i in range(count+1)]):
+            choices.extend((count+1,cost+extra) for extra in (20,40)
+                           if valid_cost(count+1,cost+extra))
     elif 'tree' in segment:
         # 最后一次走到树下可能尚未付款，不能直接将交互次数当作领取次数。
         choices=[(n,cost) for n in (segment['tree'],segment['tree']+1)
